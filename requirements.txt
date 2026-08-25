@@ -1,4 +1,0 @@
-pandas>=2.2,<3.0
-pyarrow>=17.0,<20.0
-matplotlib>=3.8,<4.0
-ipykernel>=6.29,<7.0
