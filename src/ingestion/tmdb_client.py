@@ -1,123 +1,166 @@
 import os
-import time
-from typing import Any
 
 import requests
 from dotenv import load_dotenv
 
 
+load_dotenv()
+
+
 class TMDBClient:
-    """Client for interacting with the TMDB API."""
+    """Client for the TMDB API."""
 
     BASE_URL = "https://api.themoviedb.org/3"
 
-    def __init__(
-        self,
-        timeout: int = 30,
-        max_retries: int = 3,
-        retry_delay: float = 1.0,
-    ) -> None:
-        load_dotenv()
+    def __init__(self) -> None:
+        token = os.getenv("TMDB_API_TOKEN")
 
-        self.api_token = os.getenv("TMDB_API_TOKEN")
-
-        if not self.api_token:
-            raise ValueError(
-                "TMDB_API_TOKEN is not configured in the environment."
+        if not token:
+            raise RuntimeError(
+                "TMDB_API_TOKEN is not configured."
             )
-
-        self.timeout = timeout
-        self.max_retries = max_retries
-        self.retry_delay = retry_delay
 
         self.session = requests.Session()
 
         self.session.headers.update(
             {
-                "Authorization": f"Bearer {self.api_token}",
-                "accept": "application/json",
+                "Authorization": (
+                    f"Bearer {token}"
+                ),
+                "Accept": "application/json",
             }
         )
 
     def _get(
         self,
         endpoint: str,
-        params: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Perform a GET request against the TMDB API with retries."""
+        params: dict | None = None,
+    ) -> dict:
+        """Perform a GET request against TMDB."""
 
-        url = f"{self.BASE_URL}/{endpoint.lstrip('/')}"
+        response = self.session.get(
+            f"{self.BASE_URL}{endpoint}",
+            params=params,
+            timeout=30,
+        )
 
-        last_exception: Exception | None = None
+        response.raise_for_status()
 
-        for attempt in range(1, self.max_retries + 1):
-            try:
-                response = self.session.get(
-                    url,
-                    params=params,
-                    timeout=self.timeout,
-                )
+        return response.json()
 
-                response.raise_for_status()
+    def discover_movies(
+        self,
+        page: int = 1,
+        sort_by: str = "popularity.desc",
+        vote_count_gte: int | None = None,
+        vote_count_lte: int | None = None,
+        vote_average_gte: float | None = None,
+        release_date_gte: str | None = None,
+        release_date_lte: str | None = None,
+        original_language: str | None = None,
+        genres: str | None = None,
+    ) -> dict:
+        """
+        Discover movies using TMDB filters.
 
-                return response.json()
+        Parameters
+        ----------
+        page:
+            TMDB page number.
 
-            except requests.RequestException as exc:
-                last_exception = exc
+        sort_by:
+            TMDB sorting expression.
 
-                print(
-                    f"Request failed "
-                    f"(attempt {attempt}/{self.max_retries}): {exc}"
-                )
+        vote_count_gte:
+            Minimum number of votes.
 
-                if attempt < self.max_retries:
-                    time.sleep(
-                        self.retry_delay * attempt
-                    )
+        vote_average_gte:
+            Minimum TMDB rating.
 
-        raise RuntimeError(
-            f"TMDB request failed after "
-            f"{self.max_retries} attempts."
-        ) from last_exception
+        release_date_gte:
+            Minimum release date, YYYY-MM-DD.
 
-    def get_movie(self, movie_id: int) -> dict[str, Any]:
-        """Get basic information about a movie."""
+        release_date_lte:
+            Maximum release date, YYYY-MM-DD.
+
+        original_language:
+            ISO 639-1 language code.
+
+        genres:
+            TMDB genre IDs separated by '|'.
+        """
+
+        params = {
+            "page": page,
+            "sort_by": sort_by,
+            "include_adult": "false",
+            "include_video": "false",
+        }
+
+        if vote_count_gte is not None:
+            params[
+                "vote_count.gte"
+            ] = vote_count_gte
+
+        if vote_count_lte is not None:
+            params[
+                "vote_count.lte"
+            ] = vote_count_lte
+            
+        if vote_average_gte is not None:
+            params[
+                "vote_average.gte"
+            ] = vote_average_gte
+
+        if release_date_gte is not None:
+            params[
+                "primary_release_date.gte"
+            ] = release_date_gte
+
+        if release_date_lte is not None:
+            params[
+                "primary_release_date.lte"
+            ] = release_date_lte
+
+        if original_language is not None:
+            params[
+                "with_original_language"
+            ] = original_language
+
+        if genres is not None:
+            params[
+                "with_genres"
+            ] = genres
 
         return self._get(
-            f"movie/{movie_id}"
+            "/discover/movie",
+            params=params,
+        )
+
+    def get_movie(
+        self,
+        movie_id: int,
+    ) -> dict:
+        """Get basic movie information."""
+
+        return self._get(
+            f"/movie/{movie_id}"
         )
 
     def get_movie_details(
         self,
         movie_id: int,
-    ) -> dict[str, Any]:
-        """Get enriched movie information."""
+    ) -> dict:
+        """Get detailed information for a movie."""
 
         return self._get(
-            f"movie/{movie_id}",
+            f"/movie/{movie_id}",
             params={
                 "append_to_response": (
-                    "credits,keywords,external_ids,"
+                    "credits,"
+                    "keywords,"
+                    "external_ids,"
                     "watch/providers"
-                ),
-            },
-        )
-
-    def discover_movies(
-        self,
-        page: int = 1,
-        language: str = "en-US",
-        sort_by: str = "popularity.desc",
-    ) -> dict[str, Any]:
-        """Discover movies using TMDB's discovery endpoint."""
-
-        return self._get(
-            "discover/movie",
-            params={
-                "page": page,
-                "language": language,
-                "sort_by": sort_by,
-                "include_adult": "false",
-                "include_video": "false",
+                )
             },
         )

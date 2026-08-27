@@ -207,3 +207,25 @@ CREATE INDEX IF NOT EXISTS idx_film_provider_region
 
 CREATE INDEX IF NOT EXISTS idx_film_provider_type
     ON film_provider_offers(offer_type);
+
+CREATE TABLE IF NOT EXISTS film_search (
+    tmdb_id INTEGER PRIMARY KEY,
+
+    search_text TEXT NOT NULL,
+
+    FOREIGN KEY (tmdb_id)
+        REFERENCES films(tmdb_id)
+        ON DELETE CASCADE
+);
+
+
+CREATE VIRTUAL TABLE IF NOT EXISTS film_search_fts
+USING fts5(
+    search_text,
+    content='film_search',
+    content_rowid='tmdb_id'
+);
+
+
+CREATE INDEX IF NOT EXISTS idx_film_search_tmdb_id
+    ON film_search(tmdb_id);

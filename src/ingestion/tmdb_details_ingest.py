@@ -4,164 +4,406 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tmdb_client import TMDBClient
+from normalize_movie_details import (
+    normalize_movie_details,
+)
 
 
-RAW_DATA_DIR = Path("data/raw")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
+PROCESSED_DATA_DIR = PROJECT_ROOT / "data" / "processed"
+
+CATALOG_FILE = (
+    PROCESSED_DATA_DIR
+    / "selected_catalog.json"
+)
+
+JSONL_FILE = (
+    RAW_DATA_DIR
+    / "tmdb_movie_details.jsonl"
+)
+
+CHECKPOINT_FILE = (
+    PROCESSED_DATA_DIR
+    / "details_checkpoint.json"
+)
 
 REQUEST_DELAY_SECONDS = 0.1
+MAX_RETRIES = 3
+
+TEST_MODE = False
+TEST_LIMIT = 10
+
+CHECKPOINT_INTERVAL = 25
 
 
-def get_latest_discovery_file() -> Path:
-    """Return the latest TMDB discovery file."""
+def load_catalog() -> list[dict]:
+    """Load the selected catalogue."""
 
-    files = sorted(
-        RAW_DATA_DIR.glob("tmdb_movies_*.json"),
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
-
-    if not files:
+    if not CATALOG_FILE.exists():
         raise FileNotFoundError(
-            "No TMDB discovery files were found."
+            f"Catalogue not found: {CATALOG_FILE}"
         )
 
-    return files[0]
-
-
-def load_movie_ids(path: Path) -> list[int]:
-    """Load TMDB movie IDs from a discovery file."""
-
-    with path.open(
+    with CATALOG_FILE.open(
         "r",
         encoding="utf-8",
     ) as file:
         data = json.load(file)
 
-    movie_ids = [
-        movie["id"]
-        for movie in data["movies"]
-        if movie.get("id") is not None
-    ]
-
-    return movie_ids
+    return data["movies"]
 
 
-def save_details(
-    movies: list[dict],
-    source_file: Path,
-) -> Path:
-    """Save enriched movie data as a raw JSON snapshot."""
+def load_checkpoint() -> dict:
+    """Load ingestion checkpoint."""
 
-    timestamp = datetime.now(
-        timezone.utc
-    ).strftime("%Y%m%dT%H%M%SZ")
+    if not CHECKPOINT_FILE.exists():
+        return {
+            "completed_ids": [],
+            "failed_ids": [],
+        }
 
-    output_path = (
-        RAW_DATA_DIR
-        / f"tmdb_movie_details_{timestamp}.json"
+    with CHECKPOINT_FILE.open(
+        "r",
+        encoding="utf-8",
+    ) as file:
+        return json.load(file)
+
+
+def save_checkpoint(
+    completed_ids: set[int],
+    failed_ids: set[int],
+) -> None:
+    """Persist ingestion progress."""
+
+    PROCESSED_DATA_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
     )
 
-    payload = {
-        "source": "tmdb",
-        "source_file": str(source_file),
-        "retrieved_at": datetime.now(
+    checkpoint = {
+        "updated_at": datetime.now(
             timezone.utc
         ).isoformat(),
-        "movie_count": len(movies),
-        "movies": movies,
+        "completed_ids": sorted(
+            completed_ids
+        ),
+        "failed_ids": sorted(
+            failed_ids
+        ),
     }
 
-    with output_path.open(
+    temporary_file = (
+        CHECKPOINT_FILE.with_suffix(
+            ".tmp"
+        )
+    )
+
+    with temporary_file.open(
         "w",
         encoding="utf-8",
     ) as file:
         json.dump(
-            payload,
+            checkpoint,
             file,
             ensure_ascii=False,
             indent=2,
         )
 
-    return output_path
+    temporary_file.replace(
+        CHECKPOINT_FILE
+    )
 
 
-def ingest_movie_details(
-    limit: int | None = None,
-) -> Path:
+def load_jsonl_ids() -> set[int]:
     """
-    Download enriched details for movies in the latest
-    discovery snapshot.
+    Read IDs already stored in JSONL.
+
+    JSONL is the source of truth for successful
+    detail downloads.
     """
 
-    source_file = get_latest_discovery_file()
+    if not JSONL_FILE.exists():
+        return set()
 
-    movie_ids = load_movie_ids(source_file)
+    ids: set[int] = set()
 
-    if limit is not None:
-        movie_ids = movie_ids[:limit]
+    with JSONL_FILE.open(
+        "r",
+        encoding="utf-8",
+    ) as file:
 
-    print(f"Source file: {source_file}")
-    print(f"Movies to enrich: {len(movie_ids)}")
-    print()
+        for line in file:
 
-    client = TMDBClient()
+            if not line.strip():
+                continue
 
-    movies = []
-    failed_ids = []
+            movie = json.loads(line)
 
-    for index, movie_id in enumerate(
-        movie_ids,
-        start=1,
-    ):
-        print(
-            f"[{index}/{len(movie_ids)}] "
-            f"Downloading movie {movie_id}..."
+            movie_id = movie.get("id")
+
+            if movie_id is not None:
+                ids.add(movie_id)
+
+    return ids
+
+
+def append_detail(
+    movie: dict,
+) -> None:
+    """Append one movie detail record to JSONL."""
+
+    RAW_DATA_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    with JSONL_FILE.open(
+        "a",
+        encoding="utf-8",
+    ) as file:
+
+        file.write(
+            json.dumps(
+                movie,
+                ensure_ascii=False,
+            )
         )
 
+        file.write("\n")
+
+        file.flush()
+
+
+def fetch_movie_details(
+    client: TMDBClient,
+    movie_id: int,
+) -> dict | None:
+    """Fetch movie details with retries."""
+
+    for attempt in range(
+        1,
+        MAX_RETRIES + 1,
+    ):
+
         try:
-            movie = client.get_movie_details(
+
+            details = client.get_movie_details(
                 movie_id
             )
 
-            movies.append(movie)
-
-            print(
-                f"    ✓ {movie.get('title', 'Unknown')}"
+            return normalize_movie_details(
+                details
             )
 
-        except Exception as exc:
+        except Exception as error:
+
             print(
-                f"    ✗ Failed: {exc}"
+                f"    Attempt "
+                f"{attempt}/{MAX_RETRIES} "
+                f"failed: {error}"
             )
 
-            failed_ids.append(movie_id)
+            if attempt < MAX_RETRIES:
+
+                time.sleep(
+                    attempt * 2
+                )
+
+    return None
+
+
+def ingest_details() -> None:
+    """Run resumable incremental detail ingestion."""
+
+    movies = load_catalog()
+
+    if TEST_MODE:
+        movies = movies[:TEST_LIMIT]
+
+    checkpoint = load_checkpoint()
+
+    checkpoint_completed = set(
+        checkpoint.get(
+            "completed_ids",
+            [],
+        )
+    )
+
+    failed_ids = set(
+        checkpoint.get(
+            "failed_ids",
+            [],
+        )
+    )
+
+    jsonl_ids = load_jsonl_ids()
+
+    # JSONL is the source of truth.
+    completed_ids = jsonl_ids
+
+    # If checkpoint contained IDs that are not in
+    # JSONL, they are considered incomplete.
+    stale_checkpoint_ids = (
+        checkpoint_completed
+        - completed_ids
+    )
+
+    if stale_checkpoint_ids:
+
+        print(
+            f"WARNING: "
+            f"{len(stale_checkpoint_ids)} "
+            f"checkpoint IDs are missing "
+            f"from JSONL."
+        )
+
+        checkpoint_completed = completed_ids
+
+    client = TMDBClient()
+
+    total = len(movies)
+
+    remaining = [
+        movie
+        for movie in movies
+        if movie["id"]
+        not in completed_ids
+    ]
+
+    print("=" * 60)
+    print("TMDB DETAILS INGESTION")
+    print("=" * 60)
+
+    print(
+        f"Catalogue size: "
+        f"{total}"
+    )
+
+    print(
+        f"Details in JSONL: "
+        f"{len(completed_ids)}"
+    )
+
+    print(
+        f"Previously failed: "
+        f"{len(failed_ids)}"
+    )
+
+    print(
+        f"Remaining: "
+        f"{len(remaining)}"
+    )
+
+    print()
+
+    for index, movie in enumerate(
+        remaining,
+        start=1,
+    ):
+
+        movie_id = movie["id"]
+
+        title = movie.get(
+            "title",
+            "Unknown",
+        )
+
+        print(
+            f"[{index}/{len(remaining)}] "
+            f"{title} "
+            f"({movie_id})"
+        )
+
+        details = fetch_movie_details(
+            client,
+            movie_id,
+        )
+
+        if details is None:
+
+            print(
+                "    ✗ Failed"
+            )
+
+            failed_ids.add(
+                movie_id
+            )
+
+        else:
+
+            print(
+                "    ✓ Success"
+            )
+
+            append_detail(
+                details
+            )
+
+            completed_ids.add(
+                movie_id
+            )
+
+            failed_ids.discard(
+                movie_id
+            )
+
+        if (
+            index % CHECKPOINT_INTERVAL == 0
+            or index == len(remaining)
+        ):
+
+            save_checkpoint(
+                completed_ids,
+                failed_ids,
+            )
+
+            print(
+                f"    Checkpoint saved "
+                f"({len(completed_ids)} "
+                f"completed)"
+            )
 
         time.sleep(
             REQUEST_DELAY_SECONDS
         )
 
-    output_path = save_details(
-        movies,
-        source_file,
-    )
-
     print()
     print("=" * 60)
     print("INGESTION SUMMARY")
     print("=" * 60)
-    print(f"Requested: {len(movie_ids)}")
-    print(f"Successful: {len(movies)}")
-    print(f"Failed: {len(failed_ids)}")
-    print(f"Output: {output_path}")
 
-    if failed_ids:
-        print()
-        print("Failed movie IDs:")
-        for movie_id in failed_ids:
-            print(f"  - {movie_id}")
+    print(
+        f"Catalogue: "
+        f"{total}"
+    )
 
-    return output_path
+    print(
+        f"Successful: "
+        f"{len(completed_ids)}"
+    )
+
+    print(
+        f"Failed: "
+        f"{len(failed_ids)}"
+    )
+
+    print(
+        f"Remaining: "
+        f"{total - len(completed_ids)}"
+    )
+
+    print(
+        f"Output: "
+        f"{JSONL_FILE}"
+    )
+
+    print(
+        f"Checkpoint: "
+        f"{CHECKPOINT_FILE}"
+    )
 
 
 if __name__ == "__main__":
-    ingest_movie_details()
+    ingest_details()

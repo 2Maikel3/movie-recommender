@@ -154,6 +154,6 @@ def ingest_movies(
 
 if __name__ == "__main__":
     ingest_movies(
-        pages=5,
+        pages=50,
         sort_by="popularity.desc",
     )
