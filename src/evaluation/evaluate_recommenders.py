@@ -4,6 +4,9 @@ import time
 
 import numpy as np
 
+from src.recommendation.adaptive_recommender import (
+    AdaptiveRecommender,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -185,6 +188,7 @@ def evaluate_movie_cases(
     tfidf,
     embeddings,
     hybrid,
+    adaptive,
     results_storage,
 ) -> None:
 
@@ -306,6 +310,35 @@ def evaluate_movie_cases(
             elapsed,
         )
 
+        # ----------------------------------------------------
+        # ADAPTIVE
+        # ----------------------------------------------------
+
+        start = time.perf_counter()
+
+        adaptive_results = adaptive.recommend(
+            tmdb_id,
+            top_k=10,
+            candidate_k=30,
+        )
+
+        elapsed = (
+            time.perf_counter()
+            - start
+        )
+
+        metrics = calculate_metrics(
+            adaptive_results,
+            expected,
+        )
+
+        add_result(
+            results_storage,
+            "Adaptive",
+            metrics,
+            elapsed,
+        )
+        
         print(
             f"{'Model':<15}"
             f"{'P@5':>8}"
@@ -337,6 +370,7 @@ def evaluate_text_cases(
     tfidf,
     embeddings,
     hybrid,
+    adaptive,
     results_storage,
 ) -> None:
 
@@ -447,6 +481,37 @@ def evaluate_text_cases(
             elapsed,
         )
 
+        # ----------------------------------------------------
+        # ADAPTIVE
+        # ----------------------------------------------------
+
+        start = time.perf_counter()
+
+        adaptive_results = (
+            adaptive.recommend_from_text(
+                query,
+                top_k=10,
+                candidate_k=30,
+            )
+        )
+
+        elapsed = (
+            time.perf_counter()
+            - start
+        )
+
+        metrics = calculate_metrics(
+            adaptive_results,
+            expected,
+        )
+
+        add_result(
+            results_storage,
+            "Adaptive",
+            metrics,
+            elapsed,
+        )
+
         print(
             f"{'Model':<15}"
             f"{'P@5':>8}"
@@ -542,16 +607,23 @@ def main() -> None:
 
     hybrid = HybridRecommender()
 
+    print()
+    print("Loading adaptive...")
+
+    adaptive = AdaptiveRecommender()
+
     results_storage = {
         "TF-IDF": [],
         "Embeddings": [],
         "Hybrid": [],
+        "Adaptive": [],
     }
 
     evaluate_movie_cases(
         tfidf,
         embeddings,
         hybrid,
+        adaptive,
         results_storage,
     )
 
@@ -559,6 +631,7 @@ def main() -> None:
         tfidf,
         embeddings,
         hybrid,
+        adaptive,
         results_storage,
     )
 
