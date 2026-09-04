@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
-
+from src.database.database import get_connection
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -68,9 +68,36 @@ class VectorSearch:
         self.model = SentenceTransformer(
             self.model_name
         )
+        self.movie_titles = self._load_movie_titles()
 
         self._validate()
 
+    def _load_movie_titles(self) -> dict[int, str]:
+        """
+        Load movie titles from the catalog.
+        """
+
+        with get_connection() as connection:
+
+            rows = connection.execute(
+                """
+                SELECT
+                    tmdb_id,
+                    title_en,
+                    title_original
+                FROM films
+                """
+            ).fetchall()
+
+        return {
+            int(row["tmdb_id"]): (
+                row["title_en"]
+                or row["title_original"]
+                or ""
+            )
+            for row in rows
+        }
+    
     def _validate(self) -> None:
 
         if self.embeddings.ndim != 2:
@@ -163,10 +190,16 @@ class VectorSearch:
 
         for index in top_indices:
 
+            movie_id = int(
+                self.movie_ids[index]
+            )
+
             results.append(
                 {
-                    "tmdb_id": int(
-                        self.movie_ids[index]
+                    "tmdb_id": movie_id,
+                    "title": self.movie_titles.get(
+                        movie_id,
+                        "",
                     ),
                     "similarity": float(
                         similarities[index]
