@@ -59,11 +59,11 @@ Desde el JSONL de detalles se genera el paquete versionado que consumirá la
 web (contrato en [`contracts/README.md`](contracts/README.md)):
 
 ```bash
-python -m src.pipeline.build                       # modelo multilingüe (extra "ml")
+python -m src.pipeline.build                       # vectoriza con el AI Gateway (AI_GATEWAY_API_KEY)
 python -m src.pipeline.build --embedder hashing    # prueba rápida sin modelo
 ```
 
-Escribe `data/package/`. El modelo por defecto es provisional: la fase 2
+Escribe `data/package/`. Todo el proceso, de TMDB al paquete, está en `./scripts/build_data.sh` (ver [`docs/RUNBOOK.md`](docs/RUNBOOK.md)). El modelo por defecto es provisional: la fase 2
 compara modelos con el benchmark y fija el definitivo.
 
 ## Web (Next.js)

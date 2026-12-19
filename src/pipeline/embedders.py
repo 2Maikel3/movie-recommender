@@ -71,11 +71,87 @@ class SentenceTransformerEmbedder:
         return np.asarray(matrix, dtype=np.float32)
 
 
+class GatewayEmbedder:
+    """Embeddings through the Vercel AI Gateway, e.g. ``openai/text-embedding-3-small``.
+
+    This is the SAME service and model the web app uses to vectorise queries, so the
+    catalogue and the queries live in the same vector space. Needs AI_GATEWAY_API_KEY.
+    """
+
+    URL = "https://ai-gateway.vercel.sh/v1/embeddings"
+
+    def __init__(
+        self,
+        model: str,
+        dimensions: int,
+        api_key: str | None = None,
+        batch_size: int = 96,
+        session=None,
+    ) -> None:
+        import os
+
+        import requests
+
+        key = api_key or os.getenv("AI_GATEWAY_API_KEY")
+        if not key:
+            raise RuntimeError("AI_GATEWAY_API_KEY is not configured.")
+
+        self.name = model
+        self.dimensions = dimensions
+        self.batch_size = batch_size
+        self._session = session or requests.Session()
+        self._headers = {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        }
+
+    def embed(self, texts: list[str]) -> np.ndarray:
+        rows: list[list[float]] = []
+
+        for start in range(0, len(texts), self.batch_size):
+            batch = texts[start : start + self.batch_size]
+            response = self._session.post(
+                self.URL,
+                headers=self._headers,
+                json={
+                    "model": self.name,
+                    "input": batch,
+                    "dimensions": self.dimensions,
+                },
+                timeout=120,
+            )
+            response.raise_for_status()
+            data = sorted(response.json()["data"], key=lambda d: d["index"])
+            if len(data) != len(batch):
+                raise ValueError("gateway returned a different number of rows")
+            rows.extend(item["embedding"] for item in data)
+            print(f"Embedded {min(start + self.batch_size, len(texts))}/{len(texts)}")
+
+        matrix = np.asarray(rows, dtype=np.float32)
+        if matrix.shape[1] != self.dimensions:
+            raise ValueError(
+                f"gateway returned {matrix.shape[1]} dimensions, "
+                f"expected {self.dimensions}"
+            )
+        return normalise_rows(matrix)
+
+
 def get_embedder(spec: str) -> Embedder:
-    """``hashing`` or ``hashing:256`` or any sentence-transformers model name."""
+    """Build an embedder from a command-line spec.
+
+    - ``hashing`` / ``hashing:256``: test embedder.
+    - ``gateway:openai/text-embedding-3-small:512``: AI Gateway model, optional dimensions.
+    - anything else: a local sentence-transformers model name.
+    """
 
     if spec.startswith("hashing"):
         _, _, size = spec.partition(":")
         return HashingEmbedder(int(size) if size else 128)
+
+    if spec.startswith("gateway:"):
+        model, _, size = spec.removeprefix("gateway:").rpartition(":")
+        if not size.isdigit():
+            model, size = f"{model}:{size}" if model else size, ""
+        return GatewayEmbedder(model, int(size) if size else 1536)
 
     return SentenceTransformerEmbedder(spec)
