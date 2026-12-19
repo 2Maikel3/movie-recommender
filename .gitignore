@@ -20,6 +20,8 @@ __pycache__/
 # Local catalogue artefacts and source snapshots
 artifacts/
 data/
+# ...except the production package committed for the web app
+!web/data/
 
 # OS and editor files
 .DS_Store
