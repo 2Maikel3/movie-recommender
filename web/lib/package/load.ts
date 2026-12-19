@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { readPackage, type FileSource } from "./read";
@@ -7,7 +8,8 @@ import type { DataPackage } from "./types";
  * Where the package lives:
  * - PACKAGE_URL: base URL of a published package (Vercel Blob), used in production.
  * - PACKAGE_DIR: local folder, e.g. data/package from the offline build.
- * - otherwise the small sample package committed in sample-data/.
+ * - otherwise the real package committed in data/package/ if present,
+ *   falling back to the small sample package in sample-data/.
  */
 export function packageSource(env = process.env): FileSource {
   const url = env.PACKAGE_URL;
@@ -22,9 +24,12 @@ export function packageSource(env = process.env): FileSource {
     };
   }
 
+  const committed = path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "package");
   const dir =
     env.PACKAGE_DIR ??
-    path.join(/*turbopackIgnore: true*/ process.cwd(), "sample-data");
+    (existsSync(path.join(committed, "manifest.json"))
+      ? committed
+      : path.join(/*turbopackIgnore: true*/ process.cwd(), "sample-data"));
   return async (name) =>
     new Uint8Array(await readFile(/*turbopackIgnore: true*/ path.join(dir, name)));
 }
