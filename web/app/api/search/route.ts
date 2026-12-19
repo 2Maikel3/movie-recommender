@@ -1,0 +1,19 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getPackage } from "@/lib/package/load";
+import { search } from "@/lib/search/engine";
+
+export async function GET(request: NextRequest) {
+  const q = (request.nextUrl.searchParams.get("q") ?? "").slice(0, 300);
+  const limit = Math.min(Number(request.nextUrl.searchParams.get("limit")) || 20, 50);
+
+  const result = await search(await getPackage(), q, { limit });
+
+  return NextResponse.json(
+    {
+      mode: result.mode,
+      mentioned: result.mentioned.map((f) => f.id),
+      hits: result.hits.map((h) => ({ id: h.film.id, score: h.score })),
+    },
+    { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
+  );
+}

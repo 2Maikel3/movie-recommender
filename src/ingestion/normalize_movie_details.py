@@ -2,6 +2,7 @@
 
 MAX_CAST = 15
 MAX_CREW = 20
+SUPPORTED_LANGUAGES = {"es", "en"}
 
 
 def normalize_movie_details(movie: dict) -> dict:
@@ -64,6 +65,26 @@ def normalize_movie_details(movie: dict) -> dict:
             "vote_count"
         ),
     }
+
+    # -------------------------------------------------
+    # Translations (only the languages the app serves)
+    # -------------------------------------------------
+
+    normalized["translations"] = [
+        {
+            "iso_639_1": item.get("iso_639_1"),
+            "data": {
+                "title": item.get("data", {}).get("title"),
+                "overview": item.get("data", {}).get("overview"),
+                "tagline": item.get("data", {}).get("tagline"),
+            },
+        }
+        for item in movie.get("translations", {}).get(
+            "translations",
+            [],
+        )
+        if item.get("iso_639_1") in SUPPORTED_LANGUAGES
+    ]
 
     # -------------------------------------------------
     # Credits

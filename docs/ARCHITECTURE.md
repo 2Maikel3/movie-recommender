@@ -54,7 +54,7 @@ El esquema vivirá en `contracts/` y lo validarán los tests de ambos lados.
 | Fase | Contenido | Criterio de salida |
 | --- | --- | --- |
 | 0 | Saneamiento: `pyproject.toml`, imports, tests separados con fixture, CI, docs archivados | `pytest` pasa sin red ni datos; la app Streamlit sigue funcionando |
-| 1 | Pipeline offline en `pipeline/`, textos ES/EN, un cargador, comando `build`, contrato | `build` genera un paquete válido y reproducible desde cero |
+| 1 | Paquete de datos y comando `python -m src.pipeline.build`, textos ES/EN, contrato en `contracts/` (la reorganización física de carpetas se hace al final de la fase 2) | `build` genera un paquete válido y reproducible desde cero |
 | 2 | Elección de modelo multilingüe y evaluación; vecinos TF-IDF + grafo | Tabla de métricas y decisión documentada aquí |
-| 3 | Motor de búsqueda en TypeScript | Mismo top 10 que Python en el benchmark; p95 < 300 ms sin API |
-| 4 | Web Next.js y despliegue en Vercel | URL pública; actualizar datos = `build` + `publish` + variable |
+| 3 | Motor de búsqueda en TypeScript (`web/lib/search`; hecho: títulos + vectores + vecinos, texto libre por API con respaldo por palabras) | Mismo top 10 que Python en el benchmark; p95 < 300 ms sin API |
+| 4 | Web Next.js (`web/`; hecha, pendiente de datos reales) y despliegue en Vercel | URL pública; actualizar datos = `build` + `publish` + variable |
