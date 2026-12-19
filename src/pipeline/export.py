@@ -80,6 +80,9 @@ def build_package(
 ) -> dict:
     """Build every package file in ``output_dir`` and return the manifest."""
 
+    # Adult titles never reach the public site.
+    movies = [movie for movie in movies if not movie.get("adult")]
+
     if len(movies) < 2:
         raise ValueError("at least two movies are needed")
 

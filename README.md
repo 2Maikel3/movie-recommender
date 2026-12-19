@@ -66,7 +66,27 @@ python -m src.pipeline.build --embedder hashing    # prueba rápida sin modelo
 Escribe `data/package/`. El modelo por defecto es provisional: la fase 2
 compara modelos con el benchmark y fija el definitivo.
 
-## App provisional
+## Web (Next.js)
+
+La web vive en `web/` y solo lee el paquete de datos. Con el paquete de ejemplo
+incluido (`web/sample-data/`, 9 películas sintéticas) funciona sin nada más:
+
+```bash
+cd web
+npm install
+npm run dev          # http://localhost:3000
+npm test             # tests del motor de búsqueda y del lector del paquete
+```
+
+Variables de entorno:
+
+| Variable | Para qué |
+| --- | --- |
+| `PACKAGE_DIR` | Carpeta con un paquete real, p. ej. `../data/package` |
+| `PACKAGE_URL` | URL base de un paquete publicado (Vercel Blob), para producción |
+| `AI_GATEWAY_API_KEY` | Activa la búsqueda semántica del texto libre (vectoriza la consulta vía Vercel AI Gateway con el mismo modelo del catálogo). Sin ella, el texto libre se busca por palabras |
+
+## App provisional (Streamlit, se retirará)
 
 ```bash
 streamlit run app.py

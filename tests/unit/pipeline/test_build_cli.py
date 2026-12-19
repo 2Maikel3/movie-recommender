@@ -13,7 +13,7 @@ def test_cli_builds_a_package(tmp_path, fixture_movies_path):
         ]
     )
 
-    assert read_package(tmp_path)["manifest"]["film_count"] == 10
+    assert read_package(tmp_path)["manifest"]["film_count"] == 9
 
 
 def test_normalizer_keeps_only_supported_translations():

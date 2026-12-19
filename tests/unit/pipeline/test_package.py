@@ -40,7 +40,7 @@ def built(tmp_path_factory, fixture_movies_path):
 def test_all_files_and_manifest_are_written(built):
     output, manifest, movies = built
 
-    assert manifest["film_count"] == len(movies)
+    assert manifest["film_count"] == len([m for m in movies if not m["adult"]])
     for name in DATA_FILES:
         assert (output / name).exists()
         assert manifest["files"][name]["bytes"] == (output / name).stat().st_size
@@ -50,10 +50,18 @@ def test_reader_round_trips_the_package(built):
     output, manifest, movies = built
     package = read_package(output)
 
-    n, d, k = len(movies), 64, manifest["neighbors"]["k"]
+    n, d, k = manifest["film_count"], 64, manifest["neighbors"]["k"]
     assert package["vectors"].shape == (n, d)
     assert package["neighbor_indices"].shape == (n, k)
-    assert [f["id"] for f in package["films"]] == [m["id"] for m in movies]
+    assert [f["id"] for f in package["films"]] == [
+        m["id"] for m in movies if not m["adult"]
+    ]
+
+
+def test_adult_titles_are_excluded(built):
+    package = read_package(built[0])
+
+    assert 110 not in {f["id"] for f in package["films"]}
 
 
 def test_vectors_are_normalised_after_dequantising(built):
