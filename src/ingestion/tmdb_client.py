@@ -160,6 +160,7 @@ class TMDBClient:
                     "credits,"
                     "keywords,"
                     "external_ids,"
+                    "translations,"
                     "watch/providers"
                 )
             },

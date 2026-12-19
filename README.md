@@ -47,10 +47,24 @@ python -m src.ingestion.tmdb_details_ingest      # detalles de cada película
 python -m src.database.database                  # crear el esquema SQLite
 python -m src.database.catalog_loader            # cargar el catálogo
 python -m src.database.build_search_index        # índice de texto (FTS5)
-python -m src.embeddings.build_embeddings        # vectores (extra "ml")
+python -m src.embeddings.build_embeddings        # vectores (app Streamlit actual)
 ```
 
-Estos pasos se unificarán en un solo comando en la fase 1 del plan.
+Para volver a descargar los textos en español hace falta repetir el paso de
+detalles (`tmdb_details_ingest`), que ahora pide también las traducciones.
+
+## Paquete de datos para la web
+
+Desde el JSONL de detalles se genera el paquete versionado que consumirá la
+web (contrato en [`contracts/README.md`](contracts/README.md)):
+
+```bash
+python -m src.pipeline.build                       # modelo multilingüe (extra "ml")
+python -m src.pipeline.build --embedder hashing    # prueba rápida sin modelo
+```
+
+Escribe `data/package/`. El modelo por defecto es provisional: la fase 2
+compara modelos con el benchmark y fija el definitivo.
 
 ## App provisional
 

@@ -1,0 +1,90 @@
+"""The data-package contract shared by the offline pipeline and the web app.
+
+Bump ``FORMAT_VERSION`` for any change the web app must know about.
+"""
+
+FORMAT_VERSION = 1
+
+MANIFEST_FILE = "manifest.json"
+FILMS_FILE = "films.json"
+VECTORS_FILE = "vectors.i8.bin"
+NEIGHBORS_FILE = "neighbors.bin"
+TITLE_INDEX_FILE = "title_index.json"
+
+DATA_FILES = (
+    FILMS_FILE,
+    VECTORS_FILE,
+    NEIGHBORS_FILE,
+    TITLE_INDEX_FILE,
+)
+
+LANGUAGES = ("es", "en")
+
+# Vectors are L2-normalised floats quantised as round(x * VECTOR_SCALE).
+VECTOR_SCALE = 127
+
+REQUIRED_MANIFEST_KEYS = {
+    "format_version": int,
+    "package_version": str,
+    "created_at": str,
+    "film_count": int,
+    "embedding": dict,
+    "neighbors": dict,
+    "languages": list,
+    "files": dict,
+}
+
+REQUIRED_FILM_KEYS = {
+    "id",
+    "title",
+    "year",
+    "genres",
+    "rating",
+    "votes",
+    "popularity",
+    "quality",
+    "poster",
+    "runtime",
+    "language",
+    "overview",
+    "providers_es",
+}
+
+
+class ContractError(ValueError):
+    """The package does not follow the contract."""
+
+
+def validate_manifest(manifest: dict) -> None:
+    for key, expected in REQUIRED_MANIFEST_KEYS.items():
+        if key not in manifest:
+            raise ContractError(f"manifest is missing '{key}'")
+        if not isinstance(manifest[key], expected):
+            raise ContractError(
+                f"manifest '{key}' must be {expected.__name__}"
+            )
+
+    if manifest["format_version"] != FORMAT_VERSION:
+        raise ContractError(
+            f"unsupported format_version {manifest['format_version']}"
+        )
+
+    for key in ("model", "dimensions", "scale"):
+        if key not in manifest["embedding"]:
+            raise ContractError(f"manifest embedding is missing '{key}'")
+
+    if "k" not in manifest["neighbors"]:
+        raise ContractError("manifest neighbors is missing 'k'")
+
+    for name in DATA_FILES:
+        entry = manifest["files"].get(name)
+        if not entry or "sha256" not in entry or "bytes" not in entry:
+            raise ContractError(f"manifest files is missing '{name}'")
+
+
+def validate_film(film: dict) -> None:
+    missing = REQUIRED_FILM_KEYS - film.keys()
+    if missing:
+        raise ContractError(
+            f"film {film.get('id')} is missing {sorted(missing)}"
+        )

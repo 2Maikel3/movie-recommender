@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
 
 # ============================================================
@@ -339,6 +338,8 @@ def build_embeddings(
         raise ValueError(
             "Duplicate TMDB IDs found."
         )
+
+    from sentence_transformers import SentenceTransformer
 
     print()
     print(
