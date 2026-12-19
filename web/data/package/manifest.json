@@ -1,0 +1,39 @@
+{
+  "format_version": 1,
+  "package_version": "20261219-225434",
+  "created_at": "2026-12-19T22:54:34.415650+00:00",
+  "film_count": 7159,
+  "languages": [
+    "es",
+    "en"
+  ],
+  "embedding": {
+    "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "dimensions": 384,
+    "dtype": "int8",
+    "scale": 127
+  },
+  "neighbors": {
+    "k": 50,
+    "source": "tfidf",
+    "layout": "uint32[film_count*k] indices then float32[film_count*k] scores, little-endian"
+  },
+  "files": {
+    "films.json": {
+      "sha256": "11c43a2d0e43e751b6e1f17c157b2601267f610127eb1c6ddf0a6318a1fe30ae",
+      "bytes": 9881183
+    },
+    "vectors.i8.bin": {
+      "sha256": "d38798a28d06b09afdf4f57c3d41eed4baaafc2829144c644cffc1b87383b3b1",
+      "bytes": 2749056
+    },
+    "neighbors.bin": {
+      "sha256": "3834b00c77f716dc960703bbe96316f7d91c8e804eaad895ea68e0d710976663",
+      "bytes": 2863600
+    },
+    "title_index.json": {
+      "sha256": "b56cc8b3b8c19e0bdc9e635dbe1ec29fc0f7df57c992762c25bb7961e21676ce",
+      "bytes": 460270
+    }
+  }
+}
