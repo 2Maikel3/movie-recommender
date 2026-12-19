@@ -1,4 +1,3 @@
-from copy import deepcopy
 
 
 MAX_CAST = 15

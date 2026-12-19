@@ -3,8 +3,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tmdb_client import TMDBClient
-from normalize_movie_details import (
+from src.ingestion.tmdb_client import TMDBClient
+from src.ingestion.normalize_movie_details import (
     normalize_movie_details,
 )
 

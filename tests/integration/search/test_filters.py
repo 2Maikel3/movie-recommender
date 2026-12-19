@@ -1,10 +1,10 @@
 import sqlite3
 from pathlib import Path
 
-from filters import MovieFilters, get_filtered_movies
+from src.search.filters import MovieFilters, get_filtered_movies
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATABASE_PATH = PROJECT_ROOT / "data" / "movie_catalog.db"
 
 

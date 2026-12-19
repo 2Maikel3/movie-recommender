@@ -32,15 +32,17 @@ def get_connection() -> sqlite3.Connection:
     return connection
 
 
-def load_movies() -> list[dict]:
-    if not JSONL_PATH.exists():
+def load_movies(
+    jsonl_path: Path = JSONL_PATH,
+) -> list[dict]:
+    if not jsonl_path.exists():
         raise FileNotFoundError(
-            f"JSONL not found: {JSONL_PATH}"
+            f"JSONL not found: {jsonl_path}"
         )
 
     movies = []
 
-    with JSONL_PATH.open(
+    with jsonl_path.open(
         "r",
         encoding="utf-8",
     ) as file:

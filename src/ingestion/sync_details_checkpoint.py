@@ -76,8 +76,8 @@ def main() -> None:
     )
 
     print(
-        f"Failed IDs: "
-        f"0"
+        "Failed IDs: "
+        "0"
     )
 
     print(

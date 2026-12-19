@@ -5,7 +5,7 @@ from src.search.filters import MovieFilters
 from src.search.search_engine import search_movies
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 DATABASE_PATH = (
     PROJECT_ROOT

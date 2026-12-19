@@ -252,6 +252,102 @@ def build_search_document(
     )
 
 
+def populate_search_index(
+    connection: sqlite3.Connection,
+    verbose: bool = False,
+) -> int:
+    """
+    Rebuild film_search and its FTS5 index from the films table.
+
+    Returns the number of indexed movies. The caller commits.
+    """
+
+    connection.row_factory = sqlite3.Row
+
+    movies = connection.execute(
+        """
+        SELECT
+            tmdb_id,
+            title_en,
+            title_original,
+            overview_en,
+            tagline,
+            original_language
+        FROM films
+        ORDER BY tmdb_id
+        """
+    ).fetchall()
+
+    if verbose:
+        print(
+            f"Movies: {len(movies)}"
+        )
+        print()
+        print(
+            "Clearing existing search documents..."
+        )
+
+    connection.execute(
+        "DELETE FROM film_search"
+    )
+
+    if verbose:
+        print(
+            "Building documents..."
+        )
+
+    for index, movie in enumerate(
+        movies,
+        start=1,
+    ):
+
+        search_text = build_search_document(
+            connection,
+            movie,
+        )
+
+        connection.execute(
+            """
+            INSERT INTO film_search (
+                tmdb_id,
+                search_text
+            )
+            VALUES (?, ?)
+            """,
+            (
+                movie["tmdb_id"],
+                search_text,
+            ),
+        )
+
+        if verbose and (
+            index % 500 == 0
+            or index == len(movies)
+        ):
+
+            print(
+                f"[{index}/{len(movies)}] "
+                f"{movie['title_en']}"
+            )
+
+    if verbose:
+        print()
+        print(
+            "Rebuilding FTS5 index..."
+        )
+
+    connection.execute(
+        """
+        INSERT INTO film_search_fts(
+            film_search_fts
+        )
+        VALUES ('rebuild')
+        """
+    )
+
+    return len(movies)
+
+
 def build_index() -> None:
 
     print("=" * 60)
@@ -260,85 +356,9 @@ def build_index() -> None:
 
     with get_connection() as connection:
 
-        connection.row_factory = sqlite3.Row
-
-        movies = connection.execute(
-            """
-            SELECT
-                tmdb_id,
-                title_en,
-                title_original,
-                overview_en,
-                tagline,
-                original_language
-            FROM films
-            ORDER BY tmdb_id
-            """
-        ).fetchall()
-
-        print(
-            f"Movies: {len(movies)}"
-        )
-
-        print()
-        print(
-            "Clearing existing search documents..."
-        )
-
-        connection.execute(
-            "DELETE FROM film_search"
-        )
-
-        print(
-            "Building documents..."
-        )
-
-        for index, movie in enumerate(
-            movies,
-            start=1,
-        ):
-
-            search_text = build_search_document(
-                connection,
-                movie,
-            )
-
-            connection.execute(
-                """
-                INSERT INTO film_search (
-                    tmdb_id,
-                    search_text
-                )
-                VALUES (?, ?)
-                """,
-                (
-                    movie["tmdb_id"],
-                    search_text,
-                ),
-            )
-
-            if (
-                index % 500 == 0
-                or index == len(movies)
-            ):
-
-                print(
-                    f"[{index}/{len(movies)}] "
-                    f"{movie['title_en']}"
-                )
-
-        print()
-        print(
-            "Rebuilding FTS5 index..."
-        )
-
-        connection.execute(
-            """
-            INSERT INTO film_search_fts(
-                film_search_fts
-            )
-            VALUES ('rebuild')
-            """
+        populate_search_index(
+            connection,
+            verbose=True,
         )
 
         connection.commit()

@@ -1,33 +1,80 @@
-# Movie Finder
+# Movie Recommender
 
-Private shared web app for global film discovery, with natural-language search,
-visual filters, and provider information for Spain.
+Recomendador de películas con dos formas de buscar: por películas que te gustan
+("parecidas a *Interstellar*") y por lenguaje natural ("parecida a *Dune* con
+ambientación de *Blade Runner*").
 
-## Current milestone
+> **Estado:** en reestructuración. El código actual es el pipeline de datos en
+> Python y una app Streamlit provisional. La arquitectura objetivo (pipeline
+> offline + web en Vercel) está en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-M0 is implemented: a React/Vite + Cloudflare Worker foundation, shared runtime
-contracts, contract tests, safe local-secret configuration, and a separated
-Python workspace for future offline catalogue tooling.
+## Requisitos
 
-## Local commands
+- Python 3.11 o superior.
+- Un token de lectura de la API de TMDB para descargar el catálogo
+  (copia `.env.example` a `.env` y rellénalo).
 
-The workspace uses `pnpm` and Node 24 or later.
+## Instalación
 
-```powershell
-pnpm install
-pnpm run check
-pnpm run dev
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"          # pipeline y tests
+pip install -e ".[ml,app,dev]"   # además: modelo de embeddings y app Streamlit
 ```
 
-Copy `.dev.vars.example` to `.dev.vars` only when a later milestone requires
-local secrets. Never commit the populated file.
+## Tests
 
-## Planning documents
+```bash
+pytest                       # tests unitarios: sin red ni datos reales
+pytest --run-integration     # además tests/integration: necesita data/, el
+                             # extra "ml" y TMDB_API_TOKEN
+ruff check .
+```
 
-- `PROJECT_PLAN.md`
-- `UX_AND_ACCEPTANCE_SPEC.md`
-- `DATA_CONTRACT_AND_REFRESH_PLAN.md`
-- `RANKING_AND_RECOMMENDATION_PLAN.md`
-- `DEPLOYMENT_AND_SECURITY_PLAN.md`
-- `IMPLEMENTATION_BACKLOG.md`
+Los tests unitarios usan un catálogo sintético de 10 películas en
+`tests/fixtures/movies.jsonl` con el esquema SQLite real.
 
+## Regenerar los datos locales (`data/`)
+
+La carpeta `data/` no está en git. Para crearla desde cero, desde la raíz del
+repositorio:
+
+```bash
+python -m src.ingestion.build_candidate_pool     # candidatos desde TMDB
+python -m src.ingestion.catalog_selector         # selección del catálogo
+python -m src.ingestion.tmdb_details_ingest      # detalles de cada película
+python -m src.database.database                  # crear el esquema SQLite
+python -m src.database.catalog_loader            # cargar el catálogo
+python -m src.database.build_search_index        # índice de texto (FTS5)
+python -m src.embeddings.build_embeddings        # vectores (extra "ml")
+```
+
+Estos pasos se unificarán en un solo comando en la fase 1 del plan.
+
+## App provisional
+
+```bash
+streamlit run app.py
+```
+
+## Estructura
+
+```text
+src/
+  ingestion/       descarga y selección del catálogo desde TMDB
+  database/        esquema SQLite, carga e índice de texto
+  embeddings/      generación y búsqueda de vectores
+  recommendation/  recomendadores (TF-IDF, híbrido, adaptativo)
+  ranking/         nota ponderada y reordenación
+  search/          búsqueda por texto y filtros
+  graph/           similitud por personas y keywords compartidos
+  evaluation/      dataset y métricas de evaluación
+tests/
+  unit/            sin red ni datos reales (los ejecuta la CI)
+  integration/     necesitan data/, modelos o la API de TMDB
+  fixtures/        catálogo sintético
+docs/
+  ARCHITECTURE.md  arquitectura objetivo y plan por fases
+  archive/         diseño anterior, solo como referencia
+```

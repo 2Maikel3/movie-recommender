@@ -2,10 +2,12 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tmdb_client import TMDBClient
+from src.ingestion.tmdb_client import TMDBClient
 
 
-RAW_DATA_DIR = Path("data/raw")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
 
 def deduplicate_movies(

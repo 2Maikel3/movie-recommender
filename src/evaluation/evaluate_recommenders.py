@@ -1,5 +1,3 @@
-from pathlib import Path
-import sys
 import time
 
 import numpy as np
@@ -8,12 +6,7 @@ from src.recommendation.adaptive_recommender import (
     AdaptiveRecommender,
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-sys.path.insert(
-    0,
-    str(PROJECT_ROOT),
-)
 
 
 from src.recommendation.content_based import (
