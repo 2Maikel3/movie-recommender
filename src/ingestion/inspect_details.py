@@ -2,7 +2,9 @@ import json
 from pathlib import Path
 
 
-RAW_DATA_DIR = Path("data/raw")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
 
 def get_latest_details_file() -> Path:

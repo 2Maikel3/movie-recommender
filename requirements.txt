@@ -1,8 +1,3 @@
-numpy
-pandas
-scikit-learn
-scipy
-sentence-transformers
-torch
-streamlit
-pytest
+# Installs the project with every extra (legacy Streamlit app included).
+# Prefer: pip install -e ".[ml,app,dev]"
+-e .[ml,app,dev]

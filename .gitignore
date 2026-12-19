@@ -26,3 +26,7 @@ data/
 Thumbs.db
 .vscode/
 
+
+# Python packaging
+*.egg-info/
+build/

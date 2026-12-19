@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tmdb_client import TMDBClient
+from src.ingestion.tmdb_client import TMDBClient
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -271,6 +271,11 @@ def build_pool() -> Path:
         timezone.utc
     ).strftime(
         "%Y%m%dT%H%M%SZ"
+    )
+
+    RAW_DATA_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
     )
 
     output_path = (

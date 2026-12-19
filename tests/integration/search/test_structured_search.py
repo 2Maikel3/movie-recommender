@@ -1,14 +1,14 @@
 import sqlite3
 from pathlib import Path
 
-from structured_search import (
+from src.search.structured_search import (
     search_by_actor,
     search_by_director,
     search_by_genre,
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 DATABASE_PATH = (
     PROJECT_ROOT

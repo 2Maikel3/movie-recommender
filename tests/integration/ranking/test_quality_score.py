@@ -1,15 +1,13 @@
 import sqlite3
 from pathlib import Path
 
-from quality_score import (
-    calculate_global_mean,
-    calculate_vote_threshold,
+from src.ranking.quality_score import (
     get_rating_parameters,
     weighted_rating,
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 DATABASE_PATH = (
     PROJECT_ROOT
