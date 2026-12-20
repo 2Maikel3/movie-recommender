@@ -3,12 +3,14 @@
 #
 #   ./scripts/build_data.sh
 #
-# Needs a .env file (copy .env.example) with TMDB_API_TOKEN and AI_GATEWAY_API_KEY.
+# Needs a .env file (copy .env.example) with TMDB_API_TOKEN, plus GEMINI_API_KEY
+# (free) when using EMBEDDER=gemini.
 # It is safe to re-run: the TMDB download resumes from its checkpoint.
 #
 # Options (environment variables):
 #   SKIP_INGEST=1   reuse data/raw/tmdb_movie_details.jsonl, skip the TMDB download
-#   EMBEDDER=...    default gateway:openai/text-embedding-3-small:512
+#   EMBEDDER=...    default gateway:openai/text-embedding-3-small:512; free options:
+#                   gemini (Google, free key) or a local sentence-transformers model name
 #                   (hashing = quick dry run with no API key)
 set -euo pipefail
 
@@ -52,6 +54,12 @@ if [ "${SKIP_INGEST:-0}" != "1" ]; then
 fi
 
 case "$EMBEDDER" in
+  gemini*)
+    if [ -z "${GEMINI_API_KEY:-}" ]; then
+      echo "GEMINI_API_KEY is missing. Create a free key at https://aistudio.google.com/apikey and add it to .env." >&2
+      exit 1
+    fi
+    ;;
   gateway:*)
     if [ -z "${AI_GATEWAY_API_KEY:-}" ]; then
       echo "AI_GATEWAY_API_KEY is missing. Create one in the Vercel dashboard (AI Gateway) and add it to .env." >&2

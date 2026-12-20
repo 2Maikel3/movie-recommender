@@ -30,7 +30,7 @@ TMDB (ES + EN)                             Web Next.js
 | Texto libre en las consultas | API de embeddings externa vía Vercel AI Gateway, con el mismo modelo usado offline para el catálogo |
 | Títulos, personas, géneros, conceptos | Se reconocen sin modelo y se usan sus vectores precalculados |
 | Idioma | Multilingüe: interfaz ES/EN, consultas en cualquier idioma, textos de TMDB en ambos |
-| Frontend | Next.js en Vercel; Streamlit se retira en la fase 4 |
+| Frontend | Next.js en Vercel; la app Streamlit y los recomendadores heredados ya se retiraron |
 | Índice vectorial | Fuerza bruta en memoria (~10.000 películas, int8); sin base de datos vectorial |
 | Hosting | Vercel, plan Hobby |
 | Datos | `data/` se regenera desde cero con el pipeline |

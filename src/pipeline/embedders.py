@@ -136,11 +136,107 @@ class GatewayEmbedder:
         return normalise_rows(matrix)
 
 
+class GeminiEmbedder:
+    """Google Gemini embeddings (free tier available), e.g. ``gemini-embedding-001``.
+
+    Documents are embedded with taskType RETRIEVAL_DOCUMENT; the web app embeds
+    queries with RETRIEVAL_QUERY on the same model. Needs GEMINI_API_KEY
+    (create one for free at https://aistudio.google.com/apikey).
+    """
+
+    BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+
+    def __init__(
+        self,
+        model: str,
+        dimensions: int,
+        api_key: str | None = None,
+        batch_size: int = 100,
+        session=None,
+        sleep=None,
+        max_attempts: int = 8,
+    ) -> None:
+        import os
+        import time
+
+        import requests
+
+        key = api_key or os.getenv("GEMINI_API_KEY")
+        if not key:
+            raise RuntimeError("GEMINI_API_KEY is not configured.")
+
+        self.name = model
+        self.dimensions = dimensions
+        self.batch_size = batch_size
+        self.max_attempts = max_attempts
+        self._sleep = sleep or time.sleep
+        self._session = session or requests.Session()
+        self._headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
+
+    def _payload(self, batch: list[str], nested: bool) -> dict:
+        requests_ = []
+        for text in batch:
+            item: dict = {
+                "model": f"models/{self.name}",
+                "content": {"parts": [{"text": text}]},
+            }
+            options = {
+                "taskType": "RETRIEVAL_DOCUMENT",
+                "outputDimensionality": self.dimensions,
+            }
+            if nested:
+                item["embedContentConfig"] = options
+            else:
+                item.update(options)
+            requests_.append(item)
+        return {"requests": requests_}
+
+    def _post(self, batch: list[str]) -> list[list[float]]:
+        url = f"{self.BASE_URL}/{self.name}:batchEmbedContents"
+        nested = False
+        for attempt in range(self.max_attempts):
+            response = self._session.post(
+                url, headers=self._headers, json=self._payload(batch, nested), timeout=120
+            )
+            status = response.status_code
+            if status == 400 and not nested:
+                # Newer API versions expect the options inside embedContentConfig.
+                nested = True
+                continue
+            if status == 429 or status >= 500:
+                wait = min(60, 2 ** attempt * 2)
+                print(f"Gemini returned {status}; waiting {wait}s (rate limit)...")
+                self._sleep(wait)
+                continue
+            if status >= 400:
+                raise RuntimeError(f"Gemini error {status}: {response.text[:300]}")
+            embeddings = response.json()["embeddings"]
+            if len(embeddings) != len(batch):
+                raise ValueError("gemini returned a different number of rows")
+            return [item["values"] for item in embeddings]
+        raise RuntimeError("Gemini kept failing after several retries (rate limit?).")
+
+    def embed(self, texts: list[str]) -> np.ndarray:
+        rows: list[list[float]] = []
+        for start in range(0, len(texts), self.batch_size):
+            rows.extend(self._post(texts[start : start + self.batch_size]))
+            print(f"Embedded {min(start + self.batch_size, len(texts))}/{len(texts)}")
+
+        matrix = np.asarray(rows, dtype=np.float32)
+        if matrix.shape[1] < self.dimensions:
+            raise ValueError(
+                f"gemini returned {matrix.shape[1]} dimensions, expected {self.dimensions}"
+            )
+        # Truncated Matryoshka vectors must be re-normalised.
+        return normalise_rows(matrix[:, : self.dimensions])
+
+
 def get_embedder(spec: str) -> Embedder:
     """Build an embedder from a command-line spec.
 
     - ``hashing`` / ``hashing:256``: test embedder.
     - ``gateway:openai/text-embedding-3-small:512``: AI Gateway model, optional dimensions.
+    - ``gemini:gemini-embedding-001:768``: Google Gemini (free tier), optional dimensions.
     - anything else: a local sentence-transformers model name.
     """
 
@@ -153,5 +249,12 @@ def get_embedder(spec: str) -> Embedder:
         if not size.isdigit():
             model, size = f"{model}:{size}" if model else size, ""
         return GatewayEmbedder(model, int(size) if size else 1536)
+
+    if spec.startswith("gemini"):
+        model, _, size = spec.removeprefix("gemini:").partition(":")
+        model = model if model and model != "gemini" else "gemini-embedding-001"
+        if model.isdigit():
+            model, size = "gemini-embedding-001", model
+        return GeminiEmbedder(model, int(size) if size.isdigit() else 768)
 
     return SentenceTransformerEmbedder(spec)

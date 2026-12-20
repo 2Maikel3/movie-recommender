@@ -69,3 +69,79 @@ def test_spec_parsing(monkeypatch):
 
     assert (sized.name, sized.dimensions) == ("openai/text-embedding-3-small", 512)
     assert (default.name, default.dimensions) == ("openai/text-embedding-3-small", 1536)
+
+
+class GeminiResponse:
+    def __init__(self, status_code, payload=None, text=""):
+        self.status_code = status_code
+        self._payload = payload
+        self.text = text
+
+    def json(self):
+        return self._payload
+
+
+class GeminiSession:
+    def __init__(self, dimensions, statuses=()):
+        self.dimensions = dimensions
+        self.statuses = list(statuses)
+        self.calls = []
+
+    def post(self, url, headers, json, timeout):
+        self.calls.append((url, headers, json))
+        if self.statuses:
+            status = self.statuses.pop(0)
+            if status != 200:
+                return GeminiResponse(status, text="nope")
+        rows = [
+            {"values": [float(i + 1)] + [0.0] * self.dimensions}
+            for i in range(len(json["requests"]))
+        ]
+        return GeminiResponse(200, {"embeddings": rows})
+
+
+def test_gemini_embedder_batches_truncates_and_normalises():
+    from src.pipeline.embedders import GeminiEmbedder
+
+    session = GeminiSession(4)
+    embedder = GeminiEmbedder("gemini-embedding-001", 4, api_key="k", batch_size=2, session=session)
+    matrix = embedder.embed(["a", "b", "c"])
+
+    assert matrix.shape == (3, 4)
+    assert np.allclose(np.linalg.norm(matrix, axis=1), 1.0)
+    assert len(session.calls) == 2
+    url, headers, payload = session.calls[0]
+    assert url.endswith("/gemini-embedding-001:batchEmbedContents")
+    assert headers["x-goog-api-key"] == "k"
+    assert payload["requests"][0]["taskType"] == "RETRIEVAL_DOCUMENT"
+    assert payload["requests"][0]["outputDimensionality"] == 4
+
+
+def test_gemini_embedder_retries_rate_limits_and_falls_back_to_nested_options():
+    from src.pipeline.embedders import GeminiEmbedder
+
+    waits = []
+    session = GeminiSession(4, statuses=[429, 400, 200])
+    embedder = GeminiEmbedder(
+        "gemini-embedding-001", 4, api_key="k", session=session, sleep=waits.append
+    )
+    embedder.embed(["a"])
+
+    assert waits == [2]
+    assert "embedContentConfig" in session.calls[-1][2]["requests"][0]
+
+
+def test_gemini_embedder_reports_hard_errors(monkeypatch):
+    from src.pipeline.embedders import GeminiEmbedder
+
+    session = GeminiSession(4, statuses=[403])
+    embedder = GeminiEmbedder("gemini-embedding-001", 4, api_key="k", session=session)
+    with pytest.raises(RuntimeError, match="403"):
+        embedder.embed(["a"])
+
+
+def test_get_embedder_builds_gemini_specs(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    embedder = get_embedder("gemini")
+    assert (embedder.name, embedder.dimensions) == ("gemini-embedding-001", 768)
+    assert get_embedder("gemini:512").dimensions == 512
