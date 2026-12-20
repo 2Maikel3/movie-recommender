@@ -143,6 +143,21 @@ describe("query embedding", () => {
     expect(Array.from(vector!)).toEqual([0.6000000238418579, 0, 0.800000011920929]);
   });
 
+  it("embeds queries with Gemini when the catalogue used a gemini model", async () => {
+    const gemini = { embedding: { model: "gemini-embedding-001", dimensions: 3 } } as never;
+    let body: Record<string, unknown> = {};
+    const fetcher = (async (_url: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ embedding: { values: [3, 0, 4, 9] } }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    expect(await embedQuery("x", gemini, {} as never, fetcher)).toBeNull();
+    const vector = await embedQuery("x", gemini, { GEMINI_API_KEY: "k" } as never, fetcher);
+    expect(body.taskType).toBe("RETRIEVAL_QUERY");
+    expect(body.outputDimensionality).toBe(3);
+    expect(Array.from(vector!)).toEqual([0.6000000238418579, 0, 0.800000011920929]);
+  });
+
   it("degrades to null on gateway errors or wrong dimensions", async () => {
     const env = { AI_GATEWAY_API_KEY: "k" } as never;
     const failing = (async () => new Response("no", { status: 500 })) as typeof fetch;

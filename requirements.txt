@@ -1,3 +1,3 @@
-# Installs the project with every extra (legacy Streamlit app included).
-# Prefer: pip install -e ".[ml,app,dev]"
--e .[ml,app,dev]
+# Installs the offline pipeline with every extra.
+# Prefer: pip install -e ".[ml,dev]"
+-e .[ml,dev]

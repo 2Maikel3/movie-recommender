@@ -4,9 +4,8 @@ Recomendador de películas con dos formas de buscar: por películas que te gusta
 ("parecidas a *Interstellar*") y por lenguaje natural ("parecida a *Dune* con
 ambientación de *Blade Runner*").
 
-> **Estado:** en reestructuración. El código actual es el pipeline de datos en
-> Python y una app Streamlit provisional. La arquitectura objetivo (pipeline
-> offline + web en Vercel) está en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+> **Estado:** pipeline de datos en Python (offline) + web Next.js en Vercel (`web/`).
+> La arquitectura está en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Requisitos
 
@@ -20,7 +19,7 @@ ambientación de *Blade Runner*").
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"          # pipeline y tests
-pip install -e ".[ml,app,dev]"   # además: modelo de embeddings y app Streamlit
+pip install -e ".[ml,dev]"       # además: modelo de embeddings local (sentence-transformers)
 ```
 
 ## Tests
@@ -47,7 +46,6 @@ python -m src.ingestion.tmdb_details_ingest      # detalles de cada película
 python -m src.database.database                  # crear el esquema SQLite
 python -m src.database.catalog_loader            # cargar el catálogo
 python -m src.database.build_search_index        # índice de texto (FTS5)
-python -m src.embeddings.build_embeddings        # vectores (app Streamlit actual)
 ```
 
 Para volver a descargar los textos en español hace falta repetir el paso de
@@ -84,13 +82,8 @@ Variables de entorno:
 | --- | --- |
 | `PACKAGE_DIR` | Carpeta con un paquete real, p. ej. `../data/package` |
 | `PACKAGE_URL` | URL base de un paquete publicado (Vercel Blob), para producción |
-| `AI_GATEWAY_API_KEY` | Activa la búsqueda semántica del texto libre (vectoriza la consulta vía Vercel AI Gateway con el mismo modelo del catálogo). Sin ella, el texto libre se busca por palabras |
-
-## App provisional (Streamlit, se retirará)
-
-```bash
-streamlit run app.py
-```
+| `GEMINI_API_KEY` | Gratis ([AI Studio](https://aistudio.google.com/apikey)). Activa la búsqueda semántica del texto libre si el paquete se generó con `EMBEDDER=gemini` (vectoriza la consulta con el mismo modelo del catálogo) |
+| `AI_GATEWAY_API_KEY` | Igual, pero para paquetes generados con `gateway:...` (de pago). Activa la búsqueda semántica del texto libre (vectoriza la consulta vía Vercel AI Gateway con el mismo modelo del catálogo). Sin ella, el texto libre se busca por palabras |
 
 ## Estructura
 
@@ -98,12 +91,9 @@ streamlit run app.py
 src/
   ingestion/       descarga y selección del catálogo desde TMDB
   database/        esquema SQLite, carga e índice de texto
-  embeddings/      generación y búsqueda de vectores
-  recommendation/  recomendadores (TF-IDF, híbrido, adaptativo)
-  ranking/         nota ponderada y reordenación
-  search/          búsqueda por texto y filtros
-  graph/           similitud por personas y keywords compartidos
-  evaluation/      dataset y métricas de evaluación
+  pipeline/        genera el paquete de datos para la web (embeddings, vecinos, contrato)
+  recommendation/  vecinos TF-IDF (content_based)
+  ranking/         nota ponderada (quality_score)
 tests/
   unit/            sin red ni datos reales (los ejecuta la CI)
   integration/     necesitan data/, modelos o la API de TMDB

@@ -16,14 +16,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Embedding model used by the offline pipeline and, for now, the legacy app.
+# Local embedding model for the offline pipeline (optional: Gemini/Gateway need none).
 ml = [
     "sentence-transformers==6.3.0",
     "torch==2.16.0",
-]
-# Legacy Streamlit app (to be replaced by the Next.js web app).
-app = [
-    "streamlit==1.68.0",
 ]
 dev = [
     "pytest==9.2.0",
