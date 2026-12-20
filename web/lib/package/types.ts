@@ -33,7 +33,16 @@ export interface Manifest {
   languages: string[];
   embedding: { model: string; dimensions: number; dtype: string; scale: number };
   neighbors: { k: number; source: string };
+  /** Present when the package carries mood profiles (moods.json + moods.u8.bin). */
+  moods?: { count: number; scale: number };
   files: Record<string, { sha256: string; bytes: number }>;
+}
+
+export interface MoodVocabulary {
+  scale: number;
+  moods: { id: string; label: Record<Lang, string>; terms: string[] }[];
+  /** Words that make a mentioned title a feeling reference ("feel like X"). */
+  feeling_terms: string[];
 }
 
 export interface DataPackage {
@@ -44,4 +53,7 @@ export interface DataPackage {
   neighborIndices: Uint32Array;
   neighborScores: Float32Array;
   titleIndex: { t: string; i: number }[];
+  /** Mood vocabulary and uint8[film_count * moods] scores, or null in older packages. */
+  moods: MoodVocabulary | null;
+  moodScores: Uint8Array | null;
 }

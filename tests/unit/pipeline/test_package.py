@@ -155,3 +155,18 @@ def test_helpers():
     assert providers_es(movie) == []
     assert "Plot: Plot" in embedding_text(movie)
     json.dumps(localised(movie))
+
+
+def test_mood_profiles_are_exported(built):
+    from src.pipeline.moods import MOODS
+
+    package = read_package(built[0])
+    vocabulary = package["moods"]
+
+    assert package["manifest"]["moods"]["count"] == len(MOODS)
+    assert [m["id"] for m in vocabulary["moods"]] == [m.id for m in MOODS]
+    assert package["mood_scores"].shape == (
+        package["manifest"]["film_count"],
+        len(MOODS),
+    )
+    assert "sentir*" in vocabulary["feeling_terms"]

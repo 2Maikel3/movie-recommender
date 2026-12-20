@@ -23,7 +23,8 @@ const dictionary = {
     tryThese: "Prueba con",
     examples: [
       "parecida a Interstellar pero más intimista",
-      "thriller coreano de venganza",
+      "algo que me haga sentir como Shutter Island",
+      "thriller angustioso con giro final",
       "animación para ver en familia",
       "ciencia ficción con detectives y lluvia",
     ],
@@ -31,6 +32,23 @@ const dictionary = {
     mentioned: "Partiendo de",
     noResults: "No he encontrado nada parecido. Prueba con otras palabras o cita una película.",
     keywordsNotice: "Búsqueda por palabras: la búsqueda semántica no está activa en esta versión.",
+    feelingOf: "Buscando la sensación de",
+    moodsFound: "Sensaciones",
+    feelsLike: "Cómo se siente",
+    filters: "Filtros",
+    apply: "Aplicar",
+    clear: "Quitar filtros",
+    any: "Cualquiera",
+    mood: "Sensación",
+    genre: "Género",
+    decadeFrom: "Desde",
+    decadeTo: "Hasta",
+    duration: "Duración",
+    durations: { short: "< 95 min", medium: "95–125 min", long: "> 125 min" },
+    originalLanguage: "Idioma original",
+    minRating: "Nota mínima",
+    platform: "Disponible en (España)",
+    browseTitle: "Las mejores con estos filtros",
     similar: "Películas parecidas",
     whereToWatch: "Dónde verla en España",
     notAvailable: "No hay datos de plataformas en España.",
@@ -55,7 +73,8 @@ const dictionary = {
     tryThese: "Try",
     examples: [
       "like Interstellar but more intimate",
-      "Korean revenge thriller",
+      "something that feels like Shutter Island",
+      "distressing thriller with a plot twist",
       "animation for the whole family",
       "sci-fi with detectives and rain",
     ],
@@ -63,6 +82,23 @@ const dictionary = {
     mentioned: "Starting from",
     noResults: "I couldn't find anything close. Try other words or name a film.",
     keywordsNotice: "Keyword search: semantic search is not active in this build.",
+    feelingOf: "Looking for the feeling of",
+    moodsFound: "Moods",
+    feelsLike: "How it feels",
+    filters: "Filters",
+    apply: "Apply",
+    clear: "Clear filters",
+    any: "Any",
+    mood: "Mood",
+    genre: "Genre",
+    decadeFrom: "From",
+    decadeTo: "To",
+    duration: "Length",
+    durations: { short: "< 95 min", medium: "95–125 min", long: "> 125 min" },
+    originalLanguage: "Original language",
+    minRating: "Minimum rating",
+    platform: "Streaming in Spain",
+    browseTitle: "Top films for these filters",
     similar: "Similar films",
     whereToWatch: "Where to watch in Spain",
     notAvailable: "No streaming data for Spain.",
@@ -85,4 +121,40 @@ export type Dictionary = (typeof dictionary)[Lang];
 
 export function t(lang: Lang): Dictionary {
   return dictionary[lang];
+}
+
+const GENRES_ES: Record<string, string> = {
+  Action: "Acción",
+  Adventure: "Aventura",
+  Animation: "Animación",
+  Comedy: "Comedia",
+  Crime: "Crimen",
+  Documentary: "Documental",
+  Drama: "Drama",
+  Family: "Familia",
+  Fantasy: "Fantasía",
+  History: "Historia",
+  Horror: "Terror",
+  Music: "Música",
+  Mystery: "Misterio",
+  Romance: "Romance",
+  "Science Fiction": "Ciencia ficción",
+  "TV Movie": "Película de TV",
+  Thriller: "Suspense",
+  War: "Bélica",
+  Western: "Western",
+};
+
+/** TMDB genres come in English; the catalogue keeps them as filter keys. */
+export function genreLabel(genre: string, lang: Lang): string {
+  return lang === "es" ? (GENRES_ES[genre] ?? genre) : genre;
+}
+
+export function languageLabel(code: string, lang: Lang): string {
+  try {
+    const name = new Intl.DisplayNames([lang], { type: "language" }).of(code);
+    return name ? name.charAt(0).toUpperCase() + name.slice(1) : code;
+  } catch {
+    return code;
+  }
 }

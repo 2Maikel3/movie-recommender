@@ -10,6 +10,8 @@ FILMS_FILE = "films.json"
 VECTORS_FILE = "vectors.i8.bin"
 NEIGHBORS_FILE = "neighbors.bin"
 TITLE_INDEX_FILE = "title_index.json"
+MOODS_FILE = "moods.json"
+MOOD_SCORES_FILE = "moods.u8.bin"
 
 DATA_FILES = (
     FILMS_FILE,
@@ -17,6 +19,9 @@ DATA_FILES = (
     NEIGHBORS_FILE,
     TITLE_INDEX_FILE,
 )
+
+# Optional: a package without them still loads; the web app then skips mood search.
+OPTIONAL_FILES = (MOODS_FILE, MOOD_SCORES_FILE)
 
 LANGUAGES = ("es", "en")
 
@@ -80,6 +85,14 @@ def validate_manifest(manifest: dict) -> None:
         entry = manifest["files"].get(name)
         if not entry or "sha256" not in entry or "bytes" not in entry:
             raise ContractError(f"manifest files is missing '{name}'")
+
+    if "moods" in manifest:
+        for key in ("count", "scale"):
+            if key not in manifest["moods"]:
+                raise ContractError(f"manifest moods is missing '{key}'")
+        for name in OPTIONAL_FILES:
+            if name not in manifest["files"]:
+                raise ContractError(f"manifest files is missing '{name}'")
 
 
 def validate_film(film: dict) -> None:

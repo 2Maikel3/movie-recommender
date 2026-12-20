@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { DataPackage, Film, Manifest } from "./types";
+import type { DataPackage, Film, Manifest, MoodVocabulary } from "./types";
 
 export const FORMAT_VERSION = 1;
 
@@ -9,6 +9,8 @@ const REQUIRED_FILES = [
   "neighbors.bin",
   "title_index.json",
 ] as const;
+
+const MOOD_FILES = ["moods.json", "moods.u8.bin"] as const;
 
 /** Fetches one package file as bytes (from disk, or from a URL in production). */
 export type FileSource = (name: string) => Promise<Uint8Array>;
@@ -39,7 +41,8 @@ export async function readPackage(source: FileSource): Promise<DataPackage> {
   }
 
   const files: Record<string, Uint8Array> = {};
-  for (const name of REQUIRED_FILES) {
+  const names = manifest.moods ? [...REQUIRED_FILES, ...MOOD_FILES] : REQUIRED_FILES;
+  for (const name of names) {
     const entry = manifest.files[name];
     if (!entry) throw new Error(`Manifest is missing ${name}`);
     const bytes = await source(name);
@@ -64,6 +67,19 @@ export async function readPackage(source: FileSource): Promise<DataPackage> {
     throw new Error("neighbors.bin has an unexpected size");
   }
 
+  let moods: MoodVocabulary | null = null;
+  let moodScores: Uint8Array | null = null;
+  if (manifest.moods) {
+    moods = parseJson<MoodVocabulary>(files["moods.json"]);
+    moodScores = new Uint8Array(toArrayBuffer(files["moods.u8.bin"]));
+    if (
+      moods.moods.length !== manifest.moods.count ||
+      moodScores.length !== count * manifest.moods.count
+    ) {
+      throw new Error("mood files have an unexpected size");
+    }
+  }
+
   return {
     manifest,
     films: parseJson<Film[]>(files["films.json"]),
@@ -71,5 +87,7 @@ export async function readPackage(source: FileSource): Promise<DataPackage> {
     neighborIndices: new Uint32Array(neighborBuffer.slice(0, half)),
     neighborScores: new Float32Array(neighborBuffer.slice(half)),
     titleIndex: parseJson(files["title_index.json"]),
+    moods,
+    moodScores,
   };
 }
