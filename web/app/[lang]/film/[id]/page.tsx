@@ -2,9 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FilmCard } from "@/components/FilmCard";
 import { Poster } from "@/components/Poster";
-import { isLang, t } from "@/lib/i18n";
+import { genreLabel, isLang, t } from "@/lib/i18n";
 import { getPackage } from "@/lib/package/load";
 import { findFilm, similarTo } from "@/lib/search/engine";
+import { dominantMoods, getMoodIndex } from "@/lib/search/moods";
 
 const TYPES = ["flatrate", "free", "ads", "rent", "buy"] as const;
 
@@ -22,6 +23,10 @@ export default async function FilmPage({
   if (!film) notFound();
 
   const similar = similarTo(pkg, film.id, 12);
+  const moodIndex = getMoodIndex(pkg);
+  const row = pkg.films.indexOf(film);
+  const moods =
+    moodIndex && pkg.moods ? dominantMoods(moodIndex, [row]).map((m) => pkg.moods!.moods[m]) : [];
   const title = film.title[lang];
 
   return (
@@ -62,10 +67,25 @@ export default async function FilmPage({
                 key={genre}
                 className="rounded-full border border-line px-3 py-1 text-xs text-muted"
               >
-                {genre}
+                {genreLabel(genre, lang)}
               </li>
             ))}
           </ul>
+
+          {moods.length > 0 ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-muted">{dict.feelsLike}:</span>
+              {moods.map((mood) => (
+                <Link
+                  key={mood.id}
+                  href={`/${lang}/search?mood=${mood.id}`}
+                  className="rounded-full bg-accent-soft px-3 py-1 text-accent transition hover:brightness-125"
+                >
+                  {mood.label[lang]}
+                </Link>
+              ))}
+            </div>
+          ) : null}
 
           <p className="mt-6 max-w-2xl text-lg leading-relaxed text-text/90">
             {film.overview[lang]}

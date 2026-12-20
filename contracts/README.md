@@ -13,7 +13,15 @@ y `K = neighbors.k`, tal como los declara `manifest.json`:
 | `films.json` | Lista de N fichas: `id`, `title {es, en, original}`, `overview {es, en}`, `year`, `genres`, `rating`, `votes`, `popularity`, `quality`, `poster`, `runtime`, `language`, `directors`, `cast`, `providers_es [{id, name, type, logo}]` |
 | `vectors.i8.bin` | `int8[N*D]`, fila `i` = película `i` de `films.json`. Valor real = `x / embedding.scale`. Filas normalizadas (norma 1) antes de cuantizar |
 | `neighbors.bin` | `uint32[N*K]` índices de película, seguido de `float32[N*K]` similitudes. Fila `i` ordenada de más a menos parecida; no incluye la propia película |
+| `moods.json` (opcional) | JSON: `scale`, `moods [{id, label {es, en}, terms}]`, `feeling_terms`. Vocabulario de sensaciones; `terms` están normalizados y un `*` final indica prefijo |
+| `moods.u8.bin` (opcional) | `uint8[N*M]`, `M = moods.count`; fila `i` = película `i`, columna `j` = `moods[j]`. Intensidad = `x / moods.scale` (0..1) |
 | `title_index.json` | Lista de `{t, i}`: título normalizado (minúsculas, sin acentos ni puntuación) → índice de película |
+
+Los dos ficheros de sensaciones van juntos: si `manifest.json` tiene la clave
+`moods {count, scale}`, ambos están en `files` y el lector los verifica. Un paquete
+sin ellos sigue siendo válido; la web simplemente no ofrece búsqueda por sensaciones.
+Se calculan en `src/pipeline/moods.py` con keywords de TMDB, géneros y similitud
+del vector de la película con una descripción de cada sensación (mismo modelo).
 
 Reglas:
 

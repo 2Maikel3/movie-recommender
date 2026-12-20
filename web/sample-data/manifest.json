@@ -34,6 +34,19 @@
     "title_index.json": {
       "sha256": "d9890cd099b0d39f0960f938da9090f1663678cb9be26b8160d7323dc9aa4c9f",
       "bytes": 379
+    },
+    "moods.json": {
+      "sha256": "1fca723f990d4aec87be1ea18ce44a682a09e1811d9cbecf57a5044430687a6d",
+      "bytes": 4837
+    },
+    "moods.u8.bin": {
+      "sha256": "388b01d185c75cfecb1482788a33fea662e3be30a9123787dff7818d88ad4d0a",
+      "bytes": 216
     }
+  },
+  "moods": {
+    "count": 24,
+    "scale": 255,
+    "layout": "uint8[film_count*count], row i = film i, column j = moods.json moods[j]"
   }
 }

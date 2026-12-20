@@ -1,7 +1,16 @@
 import type { DataPackage, Film, Lang } from "@/lib/package/types";
 import { embedQuery, normaliseVector } from "./embed";
 import { buildTitleLookup, findTitles } from "./entities";
-import { contentTokens } from "./text";
+import { EMPTY_FILTERS, filterPredicate, hasFilters, type Filters } from "./filters";
+import {
+  detectMoods,
+  dominantMoods,
+  getMoodIndex,
+  moodIntensity,
+  moodSimilarity,
+  type MoodIndex,
+} from "./moods";
+import { contentTokens, normalise } from "./text";
 
 export interface SearchHit {
   film: Film;
@@ -15,12 +24,19 @@ export interface SearchResponse {
   /** Films recognised in the query. */
   mentioned: Film[];
   /** What drove the ranking. */
-  mode: "titles" | "titles+text" | "text" | "keywords" | "empty";
+  mode: "titles" | "titles+text" | "text" | "keywords" | "moods" | "browse" | "empty";
+  /** Mood ids behind the ranking: asked for, or felt in the mentioned films. */
+  moods: string[];
+  /** True when the query asked to match how a mentioned film feels. */
+  feeling: boolean;
 }
 
 const SEMANTIC_WEIGHT = 0.8;
 const QUALITY_WEIGHT = 0.2;
 const MAX_QUALITY = 10;
+/** Share of a mentioned title's weight given to its mood profile. */
+const TITLE_MOOD_WEIGHT = 0.25;
+const FEELING_MOOD_WEIGHT = 0.65;
 
 interface Index {
   lookup: Map<string, number>;
@@ -128,51 +144,89 @@ function mean(vectors: Float32Array[]): Float32Array {
 export async function search(
   pkg: DataPackage,
   query: string,
-  options: { lang?: Lang; limit?: number; embed?: typeof embedQuery } = {},
+  options: {
+    lang?: Lang;
+    limit?: number;
+    embed?: typeof embedQuery;
+    filters?: Filters;
+  } = {},
 ): Promise<SearchResponse> {
   const limit = options.limit ?? 20;
   const embed = options.embed ?? embedQuery;
+  const filters = options.filters ?? EMPTY_FILTERS;
   const text = query.trim();
-  if (!text) return { hits: [], mentioned: [], mode: "empty" };
+  const filtered = hasFilters(filters);
+  const empty: SearchResponse = { hits: [], mentioned: [], mode: "empty", moods: [], feeling: false };
+  if (!text && !filtered) return empty;
 
   const index = getIndex(pkg);
+  const moodIndex = getMoodIndex(pkg);
+  const keep = filterPredicate(pkg, filters);
+  const total = pkg.manifest.film_count;
+  const filterMoods = moodIndex
+    ? filters.moods.map((id) => moodIndex.ids.indexOf(id)).filter((m) => m >= 0)
+    : [];
+
+  if (!text) return browse(pkg, keep, moodIndex, filterMoods, limit);
+
   const { matches, rest } = findTitles(text, index.lookup);
   const seeds = [...new Set(matches.map((m) => m.film))];
   const seedSet = new Set(seeds);
-  const total = pkg.manifest.film_count;
+
+  // Mood words and "feel like…" phrasing, read from the precomputed vocabulary.
+  const restTokens = (seeds.length > 0 ? rest : normalise(text)).split(" ").filter(Boolean);
+  const detected = moodIndex
+    ? detectMoods(moodIndex, restTokens)
+    : { moods: [], feeling: false, feelingTokens: new Set<number>() };
+  const feeling = detected.feeling && seeds.length > 0 && moodIndex !== null;
+  // Keep the user's own wording for the embedding when nothing was taken out of it.
+  const freeText =
+    seeds.length === 0 && detected.feelingTokens.size === 0
+      ? text
+      : restTokens.filter((_, i) => !detected.feelingTokens.has(i)).join(" ");
 
   const semantic = new Float32Array(total);
   let mode: SearchResponse["mode"] = "keywords";
   let semanticParts = 0;
+  const add = (scores: Float32Array, weight: number) => {
+    for (let i = 0; i < total; i++) semantic[i] += scores[i] * weight;
+    semanticParts += weight;
+  };
 
   if (seeds.length > 0) {
-    const similarity = similarityTo(pkg, mean(seeds.map((s) => dequantised(pkg, s))));
-    for (let i = 0; i < total; i++) semantic[i] += similarity[i];
-    semanticParts++;
+    const plot = similarityTo(pkg, mean(seeds.map((s) => dequantised(pkg, s))));
+    if (moodIndex) {
+      // "Feel like X" compares how films feel; a bare title still leans on the plot.
+      const moodWeight = feeling ? FEELING_MOOD_WEIGHT : TITLE_MOOD_WEIGHT;
+      add(plot, 1 - moodWeight);
+      add(moodSimilarity(moodIndex, seeds), moodWeight);
+    } else {
+      add(plot, 1);
+    }
     mode = "titles";
   }
 
-  const freeText = seeds.length > 0 ? rest : text;
+  const freeWeight = seeds.length > 0 ? 0.5 : 1;
   if (contentTokens(freeText).length > 0) {
     const vector = await embed(freeText, pkg.manifest);
     if (vector) {
-      const similarity = similarityTo(pkg, vector);
-      const weight = seeds.length > 0 ? 0.5 : 1;
-      for (let i = 0; i < total; i++) semantic[i] += similarity[i] * weight;
-      semanticParts += weight;
+      add(similarityTo(pkg, vector), freeWeight);
       mode = seeds.length > 0 ? "titles+text" : "text";
     } else {
       // No embedding available: keywords carry the free-text part.
-      const keywords = keywordScores(pkg, freeText);
-      const weight = seeds.length > 0 ? 0.5 : 1;
-      for (let i = 0; i < total; i++) semantic[i] += keywords[i] * weight;
-      semanticParts += weight;
+      add(keywordScores(pkg, freeText), freeWeight);
     }
+  }
+
+  const queryMoods = [...new Set([...detected.moods, ...filterMoods])];
+  if (moodIndex && queryMoods.length > 0) {
+    add(moodIntensity(moodIndex, queryMoods), freeWeight);
+    if (seeds.length === 0 && mode === "keywords") mode = "moods";
   }
 
   const hits: SearchHit[] = [];
   for (let i = 0; i < total; i++) {
-    if (seedSet.has(i)) continue;
+    if (seedSet.has(i) || !keep(i)) continue;
     const relevance = semanticParts > 0 ? semantic[i] / semanticParts : 0;
     if (relevance <= 0) continue;
     const film = pkg.films[i];
@@ -187,11 +241,39 @@ export async function search(
 
   hits.sort((a, b) => b.score - a.score);
 
+  const shownMoods =
+    moodIndex === null
+      ? []
+      : feeling
+        ? dominantMoods(moodIndex, seeds)
+        : detected.moods;
+
   return {
     hits: hits.slice(0, limit),
     mentioned: seeds.map((s) => pkg.films[s]),
     mode,
+    moods: shownMoods.map((m) => moodIndex!.ids[m]),
+    feeling,
   };
+}
+
+/** No query, only filters: the best films that pass them (strongest mood first if asked). */
+function browse(
+  pkg: DataPackage,
+  keep: (row: number) => boolean,
+  moodIndex: MoodIndex | null,
+  moods: number[],
+  limit: number,
+): SearchResponse {
+  const intensity = moodIndex && moods.length > 0 ? moodIntensity(moodIndex, moods) : null;
+  const hits: SearchHit[] = [];
+  pkg.films.forEach((film, row) => {
+    if (!keep(row)) return;
+    const quality = Math.min(film.quality, MAX_QUALITY) / MAX_QUALITY;
+    hits.push({ film, score: intensity ? intensity[row] * (0.5 + 0.5 * quality) : quality, because: [] });
+  });
+  hits.sort((a, b) => b.score - a.score);
+  return { hits: hits.slice(0, limit), mentioned: [], mode: "browse", moods: [], feeling: false };
 }
 
 /** Precomputed neighbours of one film. No computation at request time. */

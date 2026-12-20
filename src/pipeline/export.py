@@ -15,6 +15,8 @@ from src.pipeline.contract import (
     FORMAT_VERSION,
     LANGUAGES,
     MANIFEST_FILE,
+    MOOD_SCORES_FILE,
+    MOODS_FILE,
     NEIGHBORS_FILE,
     TITLE_INDEX_FILE,
     VECTOR_SCALE,
@@ -29,6 +31,7 @@ from src.pipeline.films import (
     normalise_title,
     rating_parameters,
 )
+from src.pipeline.moods import mood_scores, mood_vocabulary
 from src.recommendation.content_based import ContentBasedRecommender
 
 DEFAULT_NEIGHBORS = 50
@@ -99,6 +102,9 @@ def build_package(
     if vectors.shape != (len(movies), embedder.dimensions):
         raise ValueError("embedder returned an unexpected shape")
 
+    moods = mood_scores(movies, vectors, embedder)
+    vocabulary = mood_vocabulary()
+
     neighbor_indices, neighbor_scores = tfidf_neighbors(
         movies_path, order, neighbors
     )
@@ -130,6 +136,12 @@ def build_package(
         encoding="utf-8",
     )
 
+    (output_dir / MOODS_FILE).write_text(
+        json.dumps(vocabulary, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    (output_dir / MOOD_SCORES_FILE).write_bytes(moods.tobytes())
+
     created = datetime.now(timezone.utc)
     files = {
         name: {
@@ -141,6 +153,8 @@ def build_package(
             VECTORS_FILE,
             NEIGHBORS_FILE,
             TITLE_INDEX_FILE,
+            MOODS_FILE,
+            MOOD_SCORES_FILE,
         )
     }
 
@@ -161,6 +175,11 @@ def build_package(
             "k": int(neighbor_indices.shape[1]),
             "source": "tfidf",
             "layout": "uint32[film_count*k] indices then float32[film_count*k] scores, little-endian",
+        },
+        "moods": {
+            "count": int(moods.shape[1]),
+            "scale": vocabulary["scale"],
+            "layout": "uint8[film_count*count], row i = film i, column j = moods.json moods[j]",
         },
         "files": files,
     }
@@ -189,7 +208,7 @@ def read_package(directory: Path) -> dict:
     raw = (directory / NEIGHBORS_FILE).read_bytes()
     split = count * k * 4
 
-    return {
+    package = {
         "manifest": manifest,
         "films": json.loads((directory / FILMS_FILE).read_text("utf-8")),
         "vectors": np.frombuffer(
@@ -205,6 +224,14 @@ def read_package(directory: Path) -> dict:
             (directory / TITLE_INDEX_FILE).read_text("utf-8")
         ),
     }
+
+    if "moods" in manifest:
+        package["moods"] = json.loads((directory / MOODS_FILE).read_text("utf-8"))
+        package["mood_scores"] = np.frombuffer(
+            (directory / MOOD_SCORES_FILE).read_bytes(), dtype=np.uint8
+        ).reshape(count, manifest["moods"]["count"])
+
+    return package
 
 
 __all__ = ["build_package", "read_package"]

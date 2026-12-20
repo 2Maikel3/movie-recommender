@@ -18,7 +18,8 @@ const STOPWORDS = new Set(
     "a an and as at de del el en la las lo los of or para por the to un una " +
     "with y con sin que like movie movies film films pelicula peliculas " +
     "parecida parecidas similar similares quiero want something algo como " +
-    "ambientacion ambientada setting from"
+    "ambientacion ambientada setting from me te nos haga hagan hace hizo " +
+    "make makes made"
   ).split(" "),
 );
 
