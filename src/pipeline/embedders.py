@@ -7,7 +7,9 @@ same model, so the model name is stored in the package manifest.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -145,6 +147,7 @@ class GeminiEmbedder:
     """
 
     BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+    RATE_LIMIT_WAIT = 61
 
     def __init__(
         self,
@@ -155,6 +158,7 @@ class GeminiEmbedder:
         session=None,
         sleep=None,
         max_attempts: int = 8,
+        cache_path=None,
     ) -> None:
         import os
         import time
@@ -172,6 +176,29 @@ class GeminiEmbedder:
         self._sleep = sleep or time.sleep
         self._session = session or requests.Session()
         self._headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
+        # Finished batches are saved here, so an interrupted build resumes instead of
+        # spending the free quota again.
+        self._cache_path = Path(cache_path) if cache_path else None
+        self._cache: dict[str, list[float]] = {}
+        if self._cache_path and self._cache_path.exists():
+            for line in self._cache_path.read_text("utf-8").splitlines():
+                if line.strip():
+                    entry = json.loads(line)
+                    self._cache[entry["k"]] = entry["v"]
+
+    @staticmethod
+    def _key(text: str) -> str:
+        return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+    def _remember(self, batch: list[str], rows: list[list[float]]) -> None:
+        if not self._cache_path:
+            return
+        self._cache_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._cache_path.open("a", encoding="utf-8") as handle:
+            for text, row in zip(batch, rows):
+                key = self._key(text)
+                self._cache[key] = row
+                handle.write(json.dumps({"k": key, "v": row}) + "\n")
 
     def _payload(self, batch: list[str], nested: bool) -> dict:
         requests_ = []
@@ -203,9 +230,15 @@ class GeminiEmbedder:
                 # Newer API versions expect the options inside embedContentConfig.
                 nested = True
                 continue
-            if status == 429 or status >= 500:
+            if status == 429:
+                # The free tier counts per minute: retrying sooner only burns attempts.
+                wait = self.RATE_LIMIT_WAIT
+                print(f"Gemini per-minute limit reached; waiting {wait}s...")
+                self._sleep(wait)
+                continue
+            if status >= 500:
                 wait = min(60, 2 ** attempt * 2)
-                print(f"Gemini returned {status}; waiting {wait}s (rate limit)...")
+                print(f"Gemini returned {status}; waiting {wait}s...")
                 self._sleep(wait)
                 continue
             if status >= 400:
@@ -217,11 +250,20 @@ class GeminiEmbedder:
         raise RuntimeError("Gemini kept failing after several retries (rate limit?).")
 
     def embed(self, texts: list[str]) -> np.ndarray:
-        rows: list[list[float]] = []
-        for start in range(0, len(texts), self.batch_size):
-            rows.extend(self._post(texts[start : start + self.batch_size]))
-            print(f"Embedded {min(start + self.batch_size, len(texts))}/{len(texts)}")
+        missing = list(dict.fromkeys(t for t in texts if self._key(t) not in self._cache))
+        done = len(texts) - len(missing)
+        if done and missing:
+            print(f"Reusing {done} cached embeddings; {len(missing)} to go")
 
+        fresh: dict[str, list[float]] = {}
+        for start in range(0, len(missing), self.batch_size):
+            batch = missing[start : start + self.batch_size]
+            rows = self._post(batch)
+            self._remember(batch, rows)
+            fresh.update(zip(batch, rows))
+            print(f"Embedded {done + min(start + self.batch_size, len(missing))}/{len(texts)}")
+
+        rows = [fresh.get(t) or self._cache[self._key(t)] for t in texts]
         matrix = np.asarray(rows, dtype=np.float32)
         if matrix.shape[1] < self.dimensions:
             raise ValueError(
@@ -255,6 +297,11 @@ def get_embedder(spec: str) -> Embedder:
         model = model if model and model != "gemini" else "gemini-embedding-001"
         if model.isdigit():
             model, size = "gemini-embedding-001", model
-        return GeminiEmbedder(model, int(size) if size.isdigit() else 768)
+        dimensions = int(size) if size.isdigit() else 768
+        return GeminiEmbedder(
+            model,
+            dimensions,
+            cache_path=Path("data") / "cache" / f"gemini-{model}-{dimensions}.jsonl",
+        )
 
     return SentenceTransformerEmbedder(spec)

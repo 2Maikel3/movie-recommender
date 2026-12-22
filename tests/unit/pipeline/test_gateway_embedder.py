@@ -127,7 +127,7 @@ def test_gemini_embedder_retries_rate_limits_and_falls_back_to_nested_options():
     )
     embedder.embed(["a"])
 
-    assert waits == [2]
+    assert waits == [61]
     assert "embedContentConfig" in session.calls[-1][2]["requests"][0]
 
 
@@ -145,3 +145,21 @@ def test_get_embedder_builds_gemini_specs(monkeypatch):
     embedder = get_embedder("gemini")
     assert (embedder.name, embedder.dimensions) == ("gemini-embedding-001", 768)
     assert get_embedder("gemini:512").dimensions == 512
+
+
+def test_gemini_embedder_resumes_from_its_cache(tmp_path):
+    from src.pipeline.embedders import GeminiEmbedder
+
+    cache = tmp_path / "cache" / "gemini.jsonl"
+    first = GeminiEmbedder("gemini-embedding-001", 4, api_key="k", batch_size=2,
+                           session=GeminiSession(4), cache_path=cache)
+    expected = first.embed(["a", "b", "c"])
+
+    session = GeminiSession(4)
+    again = GeminiEmbedder("gemini-embedding-001", 4, api_key="k", batch_size=2,
+                           session=session, cache_path=cache)
+    matrix = again.embed(["a", "b", "c", "d"])
+
+    assert len(session.calls) == 1
+    assert [r["content"]["parts"][0]["text"] for r in session.calls[0][2]["requests"]] == ["d"]
+    assert np.allclose(matrix[:3], expected)
