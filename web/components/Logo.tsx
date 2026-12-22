@@ -1,15 +1,15 @@
-/** Clapperboard mark. Same drawing as app/icon.svg, without the tile. */
+/** White clapperboard on a solid tile. Same drawing as app/icon.svg. */
 export function Logo({ className }: { className?: string }) {
   return (
-    <svg viewBox="4 2 24 26" fill="currentColor" className={className} aria-hidden="true">
-      <path
-        fillRule="evenodd"
-        d="M5 15h22v9.5a2.5 2.5 0 0 1-2.5 2.5h-17A2.5 2.5 0 0 1 5 24.5zM13.5 17.5v7l6-3.5z"
-      />
-      <path
-        transform="rotate(-14 5 14)"
-        d="M5 8.5h5L7.5 14H5zM14 8.5h4.5L16 14h-4.5zM22.5 8.5H27V14h-7z"
-      />
+    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#d9731a" />
+      <g fill="#fff">
+        <path d="M6 15.5h20V24a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" />
+        <path
+          transform="rotate(-14 6 14)"
+          d="M6 9h5l-2.5 5H6zM14 9h4.5L16 14h-4.5zM21.5 9H26v5h-7z"
+        />
+      </g>
     </svg>
   );
 }
