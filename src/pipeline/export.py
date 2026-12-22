@@ -18,6 +18,7 @@ from src.pipeline.contract import (
     MOOD_SCORES_FILE,
     MOODS_FILE,
     NEIGHBORS_FILE,
+    SEARCH_FILES,
     TITLE_INDEX_FILE,
     VECTOR_SCALE,
     VECTORS_FILE,
@@ -31,11 +32,14 @@ from src.pipeline.films import (
     normalise_title,
     rating_parameters,
 )
-from src.pipeline.moods import mood_scores, mood_vocabulary
+from src.pipeline.moods import MOOD_SCALE, mood_scores, mood_vocabulary
+from src.pipeline.textindex import build_text_index, write_text_index
 from src.recommendation.content_based import ContentBasedRecommender
 
-DEFAULT_NEIGHBORS = 50
+DEFAULT_NEIGHBORS = 24
 CHUNK = 512
+MIN_VOTES = 5
+MIN_POPULARITY = 5
 
 
 def quantise(vectors: np.ndarray) -> np.ndarray:
@@ -69,8 +73,71 @@ def tfidf_neighbors(
     return indices, scores
 
 
+def is_publishable(movie: dict) -> bool:
+    """Leave out adult titles and records nobody could recognise or judge."""
+
+    if movie.get("adult") or not movie.get("poster_path"):
+        return False
+    known = (movie.get("vote_count") or 0) >= MIN_VOTES
+    # Upcoming films have no votes yet but do have an audience.
+    return known or (movie.get("popularity") or 0) >= MIN_POPULARITY
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def file_entry(path: Path) -> dict:
+    return {"sha256": sha256(path), "bytes": path.stat().st_size}
+
+
+def write_moods(output_dir: Path, moods: np.ndarray) -> None:
+    (output_dir / MOODS_FILE).write_text(
+        json.dumps(mood_vocabulary(), ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    (output_dir / MOOD_SCORES_FILE).write_bytes(moods.tobytes())
+
+
+def moods_entry(moods: np.ndarray) -> dict:
+    return {
+        "count": int(moods.shape[1]),
+        "scale": MOOD_SCALE,
+        "layout": "uint8[film_count*count], row i = film i, column j = moods.json moods[j]",
+    }
+
+
+def add_search_index(movies: list[dict], package_dir: Path) -> dict:
+    """Add the search index (and moods, if missing) to a package already built.
+
+    Nothing is embedded again, so it takes seconds and needs no API key.
+    """
+
+    manifest_path = package_dir / MANIFEST_FILE
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    films = json.loads((package_dir / FILMS_FILE).read_text("utf-8"))
+    by_id = {movie["id"]: movie for movie in movies}
+    missing = [film["id"] for film in films if film["id"] not in by_id]
+    if missing:
+        raise ValueError(f"{len(missing)} films of the package are not in the input")
+
+    ordered = [by_id[film["id"]] for film in films]
+    index = build_text_index(ordered)
+    manifest["search"] = write_text_index(index, package_dir)
+    written = list(SEARCH_FILES)
+
+    if "moods" not in manifest:
+        moods = mood_scores(ordered, index.film_vectors, index)
+        write_moods(package_dir, moods)
+        manifest["moods"] = moods_entry(moods)
+        written += [MOODS_FILE, MOOD_SCORES_FILE]
+
+    for name in written:
+        manifest["files"][name] = file_entry(package_dir / name)
+
+    validate_manifest(manifest)
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest
 
 
 def build_package(
@@ -83,8 +150,7 @@ def build_package(
 ) -> dict:
     """Build every package file in ``output_dir`` and return the manifest."""
 
-    # Adult titles never reach the public site.
-    movies = [movie for movie in movies if not movie.get("adult")]
+    movies = [movie for movie in movies if is_publishable(movie)]
 
     if len(movies) < 2:
         raise ValueError("at least two movies are needed")
@@ -103,7 +169,6 @@ def build_package(
         raise ValueError("embedder returned an unexpected shape")
 
     moods = mood_scores(movies, vectors, embedder)
-    vocabulary = mood_vocabulary()
 
     neighbor_indices, neighbor_scores = tfidf_neighbors(
         movies_path, order, neighbors
@@ -136,18 +201,13 @@ def build_package(
         encoding="utf-8",
     )
 
-    (output_dir / MOODS_FILE).write_text(
-        json.dumps(vocabulary, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
-    (output_dir / MOOD_SCORES_FILE).write_bytes(moods.tobytes())
+    write_moods(output_dir, moods)
+
+    search = write_text_index(build_text_index(movies), output_dir)
 
     created = datetime.now(timezone.utc)
     files = {
-        name: {
-            "sha256": sha256(output_dir / name),
-            "bytes": (output_dir / name).stat().st_size,
-        }
+        name: file_entry(output_dir / name)
         for name in (
             FILMS_FILE,
             VECTORS_FILE,
@@ -155,6 +215,7 @@ def build_package(
             TITLE_INDEX_FILE,
             MOODS_FILE,
             MOOD_SCORES_FILE,
+            *SEARCH_FILES,
         )
     }
 
@@ -176,11 +237,8 @@ def build_package(
             "source": "tfidf",
             "layout": "uint32[film_count*k] indices then float32[film_count*k] scores, little-endian",
         },
-        "moods": {
-            "count": int(moods.shape[1]),
-            "scale": vocabulary["scale"],
-            "layout": "uint8[film_count*count], row i = film i, column j = moods.json moods[j]",
-        },
+        "moods": moods_entry(moods),
+        "search": search,
         "files": files,
     }
 
@@ -234,4 +292,4 @@ def read_package(directory: Path) -> dict:
     return package
 
 
-__all__ = ["build_package", "read_package"]
+__all__ = ["add_search_index", "build_package", "read_package"]

@@ -42,11 +42,29 @@
     "moods.u8.bin": {
       "sha256": "388b01d185c75cfecb1482788a33fea662e3be30a9123787dff7818d88ad4d0a",
       "bytes": 216
+    },
+    "terms.txt": {
+      "sha256": "fbe0eedb3d09ada079aa17f6e9d3cbfe4fa1f19e6b584b22a48e08c35c195037",
+      "bytes": 996
+    },
+    "postings.bin": {
+      "sha256": "727cd1117b789789b0cb17594f3e9fffe7048b0e7a229774c690fd1af30edd02",
+      "bytes": 1703
+    },
+    "semantic.bin": {
+      "sha256": "57e9e466dc1d19734dc32758e0c733069d25e6027d238272b377c90d1e04466c",
+      "bytes": 372
     }
   },
   "moods": {
     "count": 24,
     "scale": 255,
     "layout": "uint8[film_count*count], row i = film i, column j = moods.json moods[j]"
+  },
+  "search": {
+    "terms": 161,
+    "postings": 211,
+    "semantic_terms": 25,
+    "dimensions": 8
   }
 }

@@ -3,6 +3,8 @@
 MAX_CAST = 15
 MAX_CREW = 20
 SUPPORTED_LANGUAGES = {"es", "en"}
+# Offers for every country are over 80 % of a TMDB record; the web only shows these.
+WATCH_COUNTRIES = {"ES"}
 
 
 def normalize_movie_details(movie: dict) -> dict:
@@ -207,8 +209,12 @@ def normalize_movie_details(movie: dict) -> dict:
         {}
     )
 
-    normalized["watch/providers"] = (
-        watch_providers
-    )
+    normalized["watch/providers"] = {
+        "results": {
+            country: offers
+            for country, offers in (watch_providers.get("results") or {}).items()
+            if country in WATCH_COUNTRIES
+        }
+    }
 
     return normalized

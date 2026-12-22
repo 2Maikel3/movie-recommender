@@ -6,6 +6,8 @@ from src.ingestion.tmdb_client import TMDBClient
 
 
 class FakeResponse:
+    status_code = 200
+
     def __init__(self, payload):
         self.payload = payload
 

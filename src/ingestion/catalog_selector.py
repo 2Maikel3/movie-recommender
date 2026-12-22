@@ -1,5 +1,6 @@
 import json
 from collections import Counter
+from datetime import date, timedelta
 from pathlib import Path
 
 from typing import Any
@@ -11,7 +12,11 @@ RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DATA_DIR = PROJECT_ROOT / "data" / "processed"
 
 
-DEFAULT_TARGET_SIZE = 10_000
+DEFAULT_TARGET_SIZE = 30_000
+
+# New films have few votes yet, so they would always lose on quality.
+RECENT_DAYS = 180
+RECENT_MIN_POPULARITY = 5
 
 def load_latest_candidate_pool() -> Path:
     """Return the latest TMDB candidate pool."""
@@ -187,7 +192,13 @@ def select_candidates(
         movies
     )
 
-    selected: dict[int, dict[str, Any]] = {}
+    recent = (date.today() - timedelta(days=RECENT_DAYS)).isoformat()
+    selected: dict[int, dict[str, Any]] = {
+        movie["id"]: movie
+        for movie in movies
+        if (movie.get("release_date") or "") >= recent
+        and popularity_score(movie) >= RECENT_MIN_POPULARITY
+    }
 
     # -------------------------------------------------
     # Phase 1: guarantee representation by decade

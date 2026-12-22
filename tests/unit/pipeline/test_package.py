@@ -1,6 +1,7 @@
 """End-to-end build of the data package from the fixture catalogue."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -13,13 +14,19 @@ from src.pipeline.contract import (
     validate_manifest,
 )
 from src.pipeline.embedders import HashingEmbedder
-from src.pipeline.export import build_package, read_package
+from src.pipeline.export import (
+    add_search_index,
+    build_package,
+    is_publishable,
+    read_package,
+)
 from src.pipeline.films import (
     embedding_text,
     localised,
     normalise_title,
     providers_es,
 )
+from src.pipeline.textindex import build_text_index, stem
 
 
 @pytest.fixture(scope="module")
@@ -155,6 +162,54 @@ def test_helpers():
     assert providers_es(movie) == []
     assert "Plot: Plot" in embedding_text(movie)
     json.dumps(localised(movie))
+
+
+def test_search_index_finds_words_and_meaning(built):
+    output, manifest, movies = built
+    ids = [f["id"] for f in read_package(output)["films"]]
+    search = manifest["search"]
+    vocabulary = (output / "terms.txt").read_text("utf-8").split("\n")
+    raw = (output / "postings.bin").read_bytes()
+    split = (search["terms"] + 1) * 4
+    offsets = np.frombuffer(raw[:split], dtype="<u4")
+    postings = np.frombuffer(raw[split : split + search["postings"] * 4], dtype="<u4")
+
+    assert len(vocabulary) == search["terms"]
+    assert offsets[-1] == search["postings"]
+    term = vocabulary.index(stem("desert"))
+    assert ids.index(101) in postings[offsets[term] : offsets[term + 1]]
+
+    index = build_text_index([m for m in movies if not m["adult"]])
+    query = index.embed(["desierto imperio"])[0]
+    assert ids[int(np.argmax(index.film_vectors @ query))] in {101, 102}
+
+
+def test_index_can_be_added_to_an_older_package(tmp_path, built):
+    output, manifest, movies = built
+    for file in output.iterdir():
+        (tmp_path / file.name).write_bytes(file.read_bytes())
+    old = {k: v for k, v in manifest.items() if k not in ("search", "moods")}
+    (tmp_path / "manifest.json").write_text(json.dumps(old), encoding="utf-8")
+
+    updated = add_search_index(movies, tmp_path)
+
+    assert updated["search"] == manifest["search"]
+    assert updated["embedding"] == manifest["embedding"]
+    assert read_package(tmp_path)["mood_scores"].shape[0] == manifest["film_count"]
+
+
+def test_stemmer_matches_the_shared_examples():
+    examples = json.loads(Path("contracts/stems.json").read_text("utf-8"))
+    assert {word: stem(word) for word in examples} == examples
+
+
+def test_unknown_films_are_left_out():
+    film = {"poster_path": "/x.jpg", "vote_count": 5, "popularity": 0}
+    assert is_publishable(film)
+    assert not is_publishable({**film, "poster_path": None})
+    assert not is_publishable({**film, "vote_count": 0})
+    assert is_publishable({**film, "vote_count": 0, "popularity": 40})
+    assert not is_publishable({**film, "adult": True})
 
 
 def test_mood_profiles_are_exported(built):

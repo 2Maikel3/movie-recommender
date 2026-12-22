@@ -12,6 +12,9 @@ NEIGHBORS_FILE = "neighbors.bin"
 TITLE_INDEX_FILE = "title_index.json"
 MOODS_FILE = "moods.json"
 MOOD_SCORES_FILE = "moods.u8.bin"
+TERMS_FILE = "terms.txt"
+POSTINGS_FILE = "postings.bin"
+SEMANTIC_FILE = "semantic.bin"
 
 DATA_FILES = (
     FILMS_FILE,
@@ -22,6 +25,9 @@ DATA_FILES = (
 
 # Optional: a package without them still loads; the web app then skips mood search.
 OPTIONAL_FILES = (MOODS_FILE, MOOD_SCORES_FILE)
+
+# Optional: without them the web app builds a weaker word-only index in memory.
+SEARCH_FILES = (TERMS_FILE, POSTINGS_FILE, SEMANTIC_FILE)
 
 LANGUAGES = ("es", "en")
 
@@ -91,6 +97,14 @@ def validate_manifest(manifest: dict) -> None:
             if key not in manifest["moods"]:
                 raise ContractError(f"manifest moods is missing '{key}'")
         for name in OPTIONAL_FILES:
+            if name not in manifest["files"]:
+                raise ContractError(f"manifest files is missing '{name}'")
+
+    if "search" in manifest:
+        for key in ("terms", "postings", "semantic_terms", "dimensions"):
+            if key not in manifest["search"]:
+                raise ContractError(f"manifest search is missing '{key}'")
+        for name in SEARCH_FILES:
             if name not in manifest["files"]:
                 raise ContractError(f"manifest files is missing '{name}'")
 

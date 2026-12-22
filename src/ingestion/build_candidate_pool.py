@@ -1,5 +1,15 @@
+"""List the films worth having, sweeping TMDB year by year.
+
+TMDB serves at most 500 pages per query, so one query can never list the whole
+catalogue. Splitting by release year and asking for a minimum number of votes
+returns every film people actually know, instead of only the top of a few charts.
+"""
+
 import json
-from datetime import datetime, timezone
+import os
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from src.ingestion.tmdb_client import TMDBClient
@@ -9,340 +19,93 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
+MAX_PAGES = 500
+WORKERS = 8
+FIRST_YEAR = 1920
 
-PAGES_PER_STRATEGY = 20
-
-
-STRATEGIES = [
-    # -------------------------------------------------
-    # Global popularity
-    # -------------------------------------------------
-    {
-        "name": "popular",
-        "sort_by": "popularity.desc",
-    },
-    {
-        "name": "high_vote_count",
-        "sort_by": "vote_count.desc",
-    },
-    {
-        "name": "highly_rated",
-        "sort_by": "vote_average.desc",
-        "vote_count_gte": 500,
-    },
-
-    # -------------------------------------------------
-    # Recent
-    # -------------------------------------------------
-    {
-        "name": "recent",
-        "sort_by": "primary_release_date.desc",
-        "vote_count_gte": 50,
-    },
-
-    # -------------------------------------------------
-    # Classics
-    # -------------------------------------------------
-    {
-        "name": "classic",
-        "sort_by": "vote_average.desc",
-        "vote_count_gte": 200,
-        "release_date_lte": "1999-12-31",
-    },
-
-    # -------------------------------------------------
-    # Low popularity / hidden gems
-    # -------------------------------------------------
-    {
-        "name": "hidden_gems",
-        "sort_by": "vote_average.desc",
-        "vote_count_gte": 50,
-        "vote_count_lte": 1000,
-    },
-
-    # -------------------------------------------------
-    # Decades
-    # -------------------------------------------------
-    {
-        "name": "1970s",
-        "sort_by": "vote_average.desc",
-        "vote_count_gte": 50,
-        "release_date_gte": "1970-01-01",
-        "release_date_lte": "1979-12-31",
-    },
-    {
-        "name": "1980s",
-        "sort_by": "vote_average.desc",
-        "vote_count_gte": 50,
-        "release_date_gte": "1980-01-01",
-        "release_date_lte": "1989-12-31",
-    },
-    {
-        "name": "1990s",
-        "sort_by": "vote_average.desc",
-        "vote_count_gte": 50,
-        "release_date_gte": "1990-01-01",
-        "release_date_lte": "1999-12-31",
-    },
-    {
-        "name": "2000s",
-        "sort_by": "vote_average.desc",
-        "vote_count_gte": 50,
-        "release_date_gte": "2000-01-01",
-        "release_date_lte": "2009-12-31",
-    },
-    {
-        "name": "2010s",
-        "sort_by": "vote_average.desc",
-        "vote_count_gte": 50,
-        "release_date_gte": "2010-01-01",
-        "release_date_lte": "2019-12-31",
-    },
-
-    # -------------------------------------------------
-    # Major languages
-    # -------------------------------------------------
-    {
-        "name": "spanish",
-        "sort_by": "popularity.desc",
-        "original_language": "es",
-    },
-    {
-        "name": "french",
-        "sort_by": "popularity.desc",
-        "original_language": "fr",
-    },
-    {
-        "name": "german",
-        "sort_by": "popularity.desc",
-        "original_language": "de",
-    },
-    {
-        "name": "italian",
-        "sort_by": "popularity.desc",
-        "original_language": "it",
-    },
-    {
-        "name": "japanese",
-        "sort_by": "popularity.desc",
-        "original_language": "ja",
-    },
-    {
-        "name": "korean",
-        "sort_by": "popularity.desc",
-        "original_language": "ko",
-    },
-    {
-        "name": "hindi",
-        "sort_by": "popularity.desc",
-        "original_language": "hi",
-    },
-
-    # -------------------------------------------------
-    # Important genres
-    # -------------------------------------------------
-    {
-        "name": "action",
-        "sort_by": "popularity.desc",
-        "genres": "28",
-    },
-    {
-        "name": "adventure",
-        "sort_by": "popularity.desc",
-        "genres": "12",
-    },
-    {
-        "name": "animation",
-        "sort_by": "popularity.desc",
-        "genres": "16",
-    },
-    {
-        "name": "comedy",
-        "sort_by": "popularity.desc",
-        "genres": "35",
-    },
-    {
-        "name": "crime",
-        "sort_by": "popularity.desc",
-        "genres": "80",
-    },
-    {
-        "name": "documentary",
-        "sort_by": "popularity.desc",
-        "genres": "99",
-    },
-    {
-        "name": "drama",
-        "sort_by": "popularity.desc",
-        "genres": "18",
-    },
-    {
-        "name": "horror",
-        "sort_by": "popularity.desc",
-        "genres": "27",
-    },
-    {
-        "name": "mystery",
-        "sort_by": "popularity.desc",
-        "genres": "9648",
-    },
-    {
-        "name": "romance",
-        "sort_by": "popularity.desc",
-        "genres": "10749",
-    },
-    {
-        "name": "science_fiction",
-        "sort_by": "popularity.desc",
-        "genres": "878",
-    },
-    {
-        "name": "thriller",
-        "sort_by": "popularity.desc",
-        "genres": "53",
-    },
-]
+# Lower it (CATALOG_MIN_VOTES=20) for a bigger catalogue of lesser-known films.
+DEFAULT_MIN_VOTES = 30
+# Spanish-language cinema gets fewer votes on TMDB, so the same bar would leave most of it out.
+MIN_VOTES_SPANISH = 5
+RECENT_DAYS = 180
+RECENT_PAGES = 25
 
 
-def build_pool() -> Path:
-    client = TMDBClient()
+def sweeps(today: date, min_votes: int) -> list[dict]:
+    """Every query needed, as keyword arguments of ``discover_movies``."""
 
-    movies_by_id: dict[int, dict] = {}
-
-    total_received = 0
-
-    for strategy in STRATEGIES:
-
-        name = strategy["name"]
-
-        print()
-        print(
-            f"Strategy: {name}"
-        )
-
-        print("-" * 60)
-
-        for page in range(
-            1,
-            PAGES_PER_STRATEGY + 1,
-        ):
-
-            print(
-                f"  Page {page}/"
-                f"{PAGES_PER_STRATEGY}..."
-            )
-
-            params = {
-                key: value
-                for key, value in strategy.items()
-                if key != "name"
+    by_votes = {"sort_by": "vote_count.desc", "vote_count_gte": min_votes}
+    result = [
+        {**by_votes, "release_date_lte": f"{FIRST_YEAR - 1}-12-31"},
+        *(
+            {
+                **by_votes,
+                "release_date_gte": f"{year}-01-01",
+                "release_date_lte": f"{year}-12-31",
             }
+            for year in range(FIRST_YEAR, today.year + 1)
+        ),
+        {
+            "sort_by": "vote_count.desc",
+            "vote_count_gte": MIN_VOTES_SPANISH,
+            "original_language": "es",
+        },
+        # New and upcoming films: they have an audience before they have votes.
+        {
+            "sort_by": "popularity.desc",
+            "release_date_gte": (today - timedelta(days=RECENT_DAYS)).isoformat(),
+            "max_pages": RECENT_PAGES,
+        },
+    ]
+    return result
 
-            response = client.discover_movies(
-                page=page,
-                **params,
+
+def fetch_sweep(client: TMDBClient, sweep: dict) -> Iterator[dict]:
+    params = dict(sweep)
+    limit = params.pop("max_pages", MAX_PAGES)
+    page = 1
+    while True:
+        response = client.discover_movies(page=page, **params)
+        yield from response.get("results", [])
+        if page >= min(response.get("total_pages", 1), limit):
+            return
+        page += 1
+
+
+def build_pool(min_votes: int | None = None) -> Path:
+    if min_votes is None:
+        min_votes = int(os.getenv("CATALOG_MIN_VOTES") or DEFAULT_MIN_VOTES)
+
+    client = TMDBClient()
+    queries = sweeps(date.today(), min_votes)
+    movies: dict[int, dict] = {}
+
+    # A failed sweep raises: a silent gap of a whole year would be hard to notice.
+    with ThreadPoolExecutor(WORKERS) as pool:
+        results = pool.map(lambda q: list(fetch_sweep(client, q)), queries)
+        for number, (query, found) in enumerate(zip(queries, results), start=1):
+            movies.update({m["id"]: m for m in found if m.get("id") is not None})
+            label = (
+                query.get("original_language")
+                or query.get("release_date_gte")
+                or "older"
             )
+            print(f"[{number}/{len(queries)}] {label}: {len(found)} films")
 
-            movies = response.get(
-                "results",
-                [],
-            )
-
-            total_received += len(
-                movies
-            )
-
-            for movie in movies:
-
-                movie_id = movie.get(
-                    "id"
-                )
-
-                if movie_id is not None:
-                    movies_by_id[
-                        movie_id
-                    ] = movie
-
-    movies = list(
-        movies_by_id.values()
-    )
-
-    timestamp = datetime.now(
-        timezone.utc
-    ).strftime(
-        "%Y%m%dT%H%M%SZ"
-    )
-
-    RAW_DATA_DIR.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    output_path = (
-        RAW_DATA_DIR
-        / f"tmdb_candidate_pool_{timestamp}.json"
-    )
-
+    now = datetime.now(timezone.utc)
+    RAW_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    output_path = RAW_DATA_DIR / f"tmdb_candidate_pool_{now:%Y%m%dT%H%M%SZ}.json"
     payload = {
         "source": "tmdb",
-        "retrieved_at": datetime.now(
-            timezone.utc
-        ).isoformat(),
-        "strategies": STRATEGIES,
-        "pages_per_strategy": (
-            PAGES_PER_STRATEGY
-        ),
-        "movies_received": total_received,
+        "retrieved_at": now.isoformat(),
+        "min_votes": min_votes,
         "unique_movies": len(movies),
-        "movies": movies,
+        "movies": list(movies.values()),
     }
-
-    with output_path.open(
-        "w",
-        encoding="utf-8",
-    ) as file:
-
-        json.dump(
-            payload,
-            file,
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    print()
-    print("=" * 60)
-    print("CANDIDATE POOL SUMMARY")
-    print("=" * 60)
-
-    print(
-        f"Strategies:       "
-        f"{len(STRATEGIES)}"
+    output_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-
-    print(
-        f"Pages/strategy:   "
-        f"{PAGES_PER_STRATEGY}"
-    )
-
-    print(
-        f"Records received: "
-        f"{total_received}"
-    )
-
-    print(
-        f"Unique movies:    "
-        f"{len(movies)}"
-    )
-
-    print(
-        f"Duplicates removed: "
-        f"{total_received - len(movies)}"
-    )
-
-    print(
-        f"Output: {output_path}"
-    )
-
+    print(f"Unique movies: {len(movies)}\nOutput: {output_path}")
     return output_path
 
 

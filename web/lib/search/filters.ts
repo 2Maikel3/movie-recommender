@@ -26,7 +26,7 @@ const DURATIONS: Record<Duration, [number, number]> = {
 
 /** A rating only counts once enough people voted. */
 const MIN_VOTES_FOR_RATING = 50;
-const STREAMING: Provider["type"][] = ["flatrate", "free", "ads"];
+export const STREAMING: Provider["type"][] = ["flatrate", "free", "ads"];
 const MAX_VALUES = 20;
 
 /** "Netflix Standard with Ads" and "Netflix" are the same platform for a viewer. */

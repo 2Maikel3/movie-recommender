@@ -102,11 +102,14 @@ function termMatches(term: string, tokens: string[], padded: string): number[] {
 export function detectMoods(
   index: MoodIndex,
   tokens: string[],
-): { moods: number[]; feeling: boolean; feelingTokens: Set<number> } {
+): { moods: number[]; feeling: boolean; feelingTokens: Set<number>; moodTokens: Set<number> } {
   const padded = ` ${tokens.join(" ")} `;
   const moods = new Set<number>();
+  const moodTokens = new Set<number>();
   for (const { mood, term } of index.terms) {
-    if (termMatches(term, tokens, padded).length > 0) moods.add(mood);
+    const positions = termMatches(term, tokens, padded);
+    if (positions.length > 0) moods.add(mood);
+    for (const position of positions) moodTokens.add(position);
   }
 
   const feelingTokens = new Set<number>();
@@ -114,7 +117,7 @@ export function detectMoods(
     for (const position of termMatches(term, tokens, padded)) feelingTokens.add(position);
   }
 
-  return { moods: [...moods], feeling: feelingTokens.size > 0, feelingTokens };
+  return { moods: [...moods], feeling: feelingTokens.size > 0, feelingTokens, moodTokens };
 }
 
 /** Cosine between each film's centred mood profile and a target profile. */

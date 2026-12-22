@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { genreLabel } from "@/lib/i18n";
 import type { Film, Lang } from "@/lib/package/types";
 import { Poster } from "./Poster";
 
@@ -26,7 +27,7 @@ export function FilmCard({
         {title}
       </h3>
       <p className="mt-0.5 text-xs text-muted">
-        {[film.year, film.genres.slice(0, 2).join(", ")].filter(Boolean).join(" · ")}
+        {[film.year, film.genres.slice(0, 2).map((g) => genreLabel(g, lang)).join(", ")].filter(Boolean).join(" · ")}
         {film.rating > 0 ? ` · ★ ${film.rating.toFixed(1)}` : ""}
       </p>
     </Link>

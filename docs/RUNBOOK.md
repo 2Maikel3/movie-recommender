@@ -2,49 +2,54 @@
 
 ## 1. Generar los datos (en tu ordenador)
 
-Requisitos: Python 3.11 o superior, un token de TMDB y, según el modelo de embeddings,
-una clave gratuita de Gemini (recomendado) o del AI Gateway de Vercel (de pago).
+Requisitos: Python 3.11 o superior y un token de TMDB. No hace falta ninguna API de pago.
 
 ```bash
-cp .env.example .env     # rellena TMDB_API_TOKEN y GEMINI_API_KEY
-EMBEDDER=gemini ./scripts/build_data.sh
+cp .env.example .env     # rellena TMDB_API_TOKEN
+./scripts/build_data.sh
 ```
 
-El script crea `.venv`, instala dependencias, descarga el catálogo de TMDB (el paso
-lento; se puede interrumpir y relanzar, continúa donde lo dejó), vectoriza con el
-modelo elegido (`EMBEDDER`) y escribe `data/package/`.
+El script crea `.venv`, instala dependencias, descarga el catálogo de TMDB (se puede
+interrumpir y relanzar: continúa donde lo dejó y no repite las películas que ya están en
+`data/raw/`), calcula vectores, sensaciones e índice de búsqueda y escribe `data/package/`.
 
-- Modelos (`EMBEDDER`): `gemini` (gratis, `gemini-embedding-001`, 768 dimensiones, clave en
-  https://aistudio.google.com/apikey), `gateway:openai/text-embedding-3-small:512` (de pago) o un
-  modelo local, p. ej. `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (gratis, sin
-  búsqueda semántica del texto libre en producción). La web vectoriza las consultas con el mismo
-  modelo que el catálogo, así que en Vercel hay que poner `GEMINI_API_KEY` (o `AI_GATEWAY_API_KEY`).
-- Con Gemini gratis puedes encontrar límites de peticiones: el script espera y reintenta solo.
-- Prueba rápida sin claves de API: `SKIP_INGEST=1 EMBEDDER=hashing ./scripts/build_data.sh`
-  (necesita `data/raw/tmdb_movie_details.jsonl`).
-- Coste aproximado de vectorizar 10.000 películas con `text-embedding-3-small`: unos 0,05 $.
-- Para actualizar los datos más adelante, borra `data/raw/` y vuelve a ejecutar el script.
+- **Tamaño del catálogo:** recorre TMDB año por año y se queda con todo lo que tenga al menos
+  30 votos (5 si es cine en español), más los estrenos populares, hasta 30.000 películas. Para
+  cambiarlo: `CATALOG_MIN_VOTES=20 ./scripts/build_data.sh`.
+- **Qué se publica:** se descartan las películas sin cartel, las de adultos y las que casi nadie
+  ha votado (menos de 5 votos y poca popularidad).
+- **Texto libre:** lo resuelve el índice de búsqueda del paquete (`src/pipeline/textindex.py`),
+  sin modelos ni claves. `EMBEDDER` solo afecta a "parecidas a X".
+- **Modelos (`EMBEDDER`):** por defecto, uno local y gratuito. `gemini` y `gateway:...` siguen
+  disponibles; si se usan, la web suma su vector al del índice cuando tiene la clave.
+- **Solo rehacer el índice** de un paquete ya generado (segundos):
+  `python -m src.pipeline.build --index-only --output web/data/package`
+- Para refrescar los datos de las películas ya descargadas, borra `data/raw/` antes.
 
 ## 2. Probar la web con los datos reales
 
 ```bash
 cd web
 npm install
-PACKAGE_DIR=../data/package AI_GATEWAY_API_KEY=... npm run dev
+PACKAGE_DIR=../data/package npm run dev
+npm test                 # incluye tests/relevance: calidad del buscador con el paquete real
 ```
 
 ## 3. Publicar el paquete
 
-Sube los cinco ficheros de `data/package/` a un almacén de Vercel Blob (público, solo
-lectura) bajo una carpeta con la versión del paquete, por ejemplo
-`packages/20261219-215044/`. La URL base de esa carpeta es el valor de `PACKAGE_URL`.
+```bash
+rm -rf web/data/package && cp -R data/package web/data/package
+git add web/data && git commit -m "Update data package" && git push
+```
+
+Vercel despliega solo al recibir el push en `main`. Si el repositorio crece demasiado, el paquete
+también se puede servir desde Vercel Blob: sube todos los ficheros de `data/package/` a una carpeta
+con la versión y pon su URL base en `PACKAGE_URL`.
 
 ## 4. Desplegar la web en Vercel
 
 1. Importa el repositorio en Vercel y fija **Root Directory** en `web`.
-2. Variables de entorno del proyecto: `PACKAGE_URL` (paso 3) y `AI_GATEWAY_API_KEY`.
-3. Despliega. Cada actualización de datos es: ejecutar el script, subir el nuevo paquete
-   a Blob y cambiar `PACKAGE_URL` (vuelta atrás: poner la URL anterior).
+2. No hace falta ninguna variable de entorno. Opcionales: `PACKAGE_URL`, `GEMINI_API_KEY` y `AI_GATEWAY_API_KEY`.
+3. Despliega. Para volver a unos datos anteriores, revierte el commit del paquete.
 
-El modelo de `manifest.json` debe ser el mismo que usa la web para las consultas; la web
-solo vectoriza texto libre si ese modelo es de la forma `proveedor/modelo`.
+Si se usa una API de embeddings, el modelo de `manifest.json` es el que la web usa para las consultas.

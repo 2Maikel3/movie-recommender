@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { FilmCard } from "@/components/FilmCard";
 import { FilterPanel } from "@/components/FilterPanel";
 import { SearchBox } from "@/components/SearchBox";
-import { isLang, t } from "@/lib/i18n";
+import { constraintLabel, isLang, t } from "@/lib/i18n";
 import { getPackage } from "@/lib/package/load";
 import { search } from "@/lib/search/engine";
 import { filterOptions, hasFilters, parseFilters } from "@/lib/search/filters";
@@ -24,8 +24,9 @@ export default async function SearchPage({
   const dict = t(lang);
 
   const pkg = await getPackage();
-  const result = await search(pkg, query, { lang, limit: 24, filters });
+  const result = await search(pkg, query, { limit: 24, filters });
   const labels = new Map((pkg.moods?.moods ?? []).map((m) => [m.id, m.label[lang]]));
+  const chips = result.understood.map((c) => constraintLabel(c, lang));
   const moodNames = result.moods.map((id) => labels.get(id) ?? id);
 
   return (
@@ -42,6 +43,23 @@ export default async function SearchPage({
         </p>
       ) : result.mode === "browse" ? (
         <p className="mt-8 text-sm text-muted">{dict.browseTitle}</p>
+      ) : null}
+
+      {result.corrected ? (
+        <p className="mt-2 text-sm text-muted">
+          {dict.correctedTo} <span className="text-text">“{result.corrected}”</span>
+        </p>
+      ) : null}
+
+      {chips.length > 0 ? (
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <span>{dict.understood}:</span>
+          {chips.map((label) => (
+            <span key={label} className="rounded-full border border-line px-3 py-0.5 text-xs text-text">
+              {label}
+            </span>
+          ))}
+        </p>
       ) : null}
 
       {result.mentioned.length > 0 ? (

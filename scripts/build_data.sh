@@ -9,14 +9,15 @@
 #
 # Options (environment variables):
 #   SKIP_INGEST=1   reuse data/raw/tmdb_movie_details.jsonl, skip the TMDB download
-#   EMBEDDER=...    default gateway:openai/text-embedding-3-small:512; free options:
-#                   gemini (Google, free key) or a local sentence-transformers model name
+#   CATALOG_MIN_VOTES=30  votes a film needs on TMDB to be listed (lower = bigger catalogue)
+#   EMBEDDER=...    model for "films like X". Default: a free local model, no API key.
+#                   Also gemini (free key, slow daily quota) or gateway:... (paid)
 #                   (hashing = quick dry run with no API key)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-EMBEDDER="${EMBEDDER:-gateway:openai/text-embedding-3-small:512}"
+EMBEDDER="${EMBEDDER:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}"
 
 if [ -f .env ]; then
   set -a
@@ -36,7 +37,7 @@ echo "==> Installing dependencies"
 python -m pip install --quiet --upgrade pip
 python -m pip install --quiet -e ".[dev]"
 case "$EMBEDDER" in
-  gateway:*|hashing*) ;;
+  gateway:*|gemini*|hashing*) ;;
   *) python -m pip install --quiet -e ".[ml]" ;;
 esac
 
@@ -74,3 +75,4 @@ python -m src.pipeline.build --embedder "$EMBEDDER"
 echo
 echo "Done. Package in data/package/. To try it in the web app:"
 echo "  cd web && npm install && PACKAGE_DIR=../data/package npm run dev"
+echo "To publish it, copy it over web/data/package/ and push (see docs/RUNBOOK.md)."

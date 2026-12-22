@@ -63,6 +63,13 @@ def load_movies(
                     f"{line_number}: {error}"
                 ) from error
 
+            # Older records carry the offers of every country, most of their size.
+            offers = movie.get("watch/providers", {}).get("results")
+            if offers:
+                movie["watch/providers"] = {
+                    "results": {k: v for k, v in offers.items() if k == "ES"}
+                }
+
             movies.append(movie)
 
     return movies

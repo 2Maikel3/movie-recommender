@@ -1,4 +1,5 @@
 import type { Lang } from "./package/types";
+import type { Constraint } from "./search/understand";
 
 export const LANGS: Lang[] = ["es", "en"];
 
@@ -32,6 +33,9 @@ const dictionary = {
     mentioned: "Partiendo de",
     noResults: "No he encontrado nada parecido. Prueba con otras palabras o cita una película.",
     keywordsNotice: "Búsqueda por palabras: la búsqueda semántica no está activa en esta versión.",
+    understood: "He entendido",
+    not: "sin",
+    correctedTo: "Mostrando resultados para",
     feelingOf: "Buscando la sensación de",
     moodsFound: "Sensaciones",
     feelsLike: "Cómo se siente",
@@ -82,6 +86,9 @@ const dictionary = {
     mentioned: "Starting from",
     noResults: "I couldn't find anything close. Try other words or name a film.",
     keywordsNotice: "Keyword search: semantic search is not active in this build.",
+    understood: "Understood as",
+    not: "not",
+    correctedTo: "Showing results for",
     feelingOf: "Looking for the feeling of",
     moodsFound: "Moods",
     feelsLike: "How it feels",
@@ -157,4 +164,23 @@ export function languageLabel(code: string, lang: Lang): string {
   } catch {
     return code;
   }
+}
+
+/** One thing read from the query, in words: "Terror", "1990–1999", "sin Comedia". */
+export function constraintLabel(
+  { kind, value, not }: Pick<Constraint, "kind" | "value" | "not">,
+  lang: Lang,
+): string {
+  let label = value;
+  if (kind === "genre") label = genreLabel(value, lang);
+  if (kind === "language") label = languageLabel(value, lang);
+  if (kind === "duration") label = `${value.replace(/([<>])/, "$1 ")} min`;
+  if (kind === "years") {
+    const [from, to] = value.split("-");
+    if (from === to) label = from;
+    else if (from === "1800") label = `≤ ${to}`;
+    else if (Number(to) > new Date().getFullYear()) label = `≥ ${from}`;
+    else label = `${from}–${to}`;
+  }
+  return not ? `${dictionary[lang].not} ${label}` : label;
 }
