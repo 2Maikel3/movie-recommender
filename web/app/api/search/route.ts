@@ -16,6 +16,8 @@ export async function GET(request: NextRequest) {
       mode: result.mode,
       moods: result.moods,
       feeling: result.feeling,
+      understood: result.understood,
+      corrected: result.corrected,
       mentioned: result.mentioned.map((f) => f.id),
       hits: result.hits.map((h) => ({ id: h.film.id, score: h.score })),
     },

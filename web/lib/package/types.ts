@@ -35,6 +35,8 @@ export interface Manifest {
   neighbors: { k: number; source: string };
   /** Present when the package carries mood profiles (moods.json + moods.u8.bin). */
   moods?: { count: number; scale: number };
+  /** Present when the package carries its search index (terms, postings, semantic). */
+  search?: { terms: number; postings: number; semantic_terms: number; dimensions: number };
   files: Record<string, { sha256: string; bytes: number }>;
 }
 
@@ -43,6 +45,24 @@ export interface MoodVocabulary {
   moods: { id: string; label: Record<Lang, string>; terms: string[] }[];
   /** Words that make a mentioned title a feeling reference ("feel like X"). */
   feeling_terms: string[];
+}
+
+/** Inverted index plus latent semantic vectors, both precomputed offline. */
+export interface TextIndex {
+  /** Stem to position. The first semantic.count terms also have a vector. */
+  terms: Map<string, number>;
+  /** Term t covers postings[offsets[t] .. offsets[t + 1]). */
+  offsets: Uint32Array;
+  postings: Uint32Array;
+  impacts: Uint8Array | Float32Array;
+  semantic: {
+    count: number;
+    dimensions: number;
+    weights: Float32Array;
+    /** int8 unit rows, scaled by manifest.embedding.scale. */
+    terms: Int8Array;
+    films: Int8Array;
+  } | null;
 }
 
 export interface DataPackage {
@@ -56,4 +76,6 @@ export interface DataPackage {
   /** Mood vocabulary and uint8[film_count * moods] scores, or null in older packages. */
   moods: MoodVocabulary | null;
   moodScores: Uint8Array | null;
+  /** Null in older packages: the web app then builds a word-only index in memory. */
+  textIndex: TextIndex | null;
 }

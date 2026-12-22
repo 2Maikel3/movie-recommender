@@ -1,5 +1,6 @@
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -29,13 +30,12 @@ CHECKPOINT_FILE = (
     / "details_checkpoint.json"
 )
 
-REQUEST_DELAY_SECONDS = 0.1
-MAX_RETRIES = 3
+WORKERS = 8
 
 TEST_MODE = False
 TEST_LIMIT = 10
 
-CHECKPOINT_INTERVAL = 25
+CHECKPOINT_INTERVAL = 200
 
 
 def load_catalog() -> list[dict]:
@@ -180,38 +180,13 @@ def fetch_movie_details(
     client: TMDBClient,
     movie_id: int,
 ) -> dict | None:
-    """Fetch movie details with retries."""
+    """Fetch one film. The client already retries rate limits and brief failures."""
 
-    for attempt in range(
-        1,
-        MAX_RETRIES + 1,
-    ):
-
-        try:
-
-            details = client.get_movie_details(
-                movie_id
-            )
-
-            return normalize_movie_details(
-                details
-            )
-
-        except Exception as error:
-
-            print(
-                f"    Attempt "
-                f"{attempt}/{MAX_RETRIES} "
-                f"failed: {error}"
-            )
-
-            if attempt < MAX_RETRIES:
-
-                time.sleep(
-                    attempt * 2
-                )
-
-    return None
+    try:
+        return normalize_movie_details(client.get_movie_details(movie_id))
+    except Exception as error:
+        print(f"    {movie_id}: {error}")
+        return None
 
 
 def ingest_details() -> None:
@@ -298,76 +273,28 @@ def ingest_details() -> None:
 
     print()
 
-    for index, movie in enumerate(
-        remaining,
-        start=1,
-    ):
+    def fetch(movie: dict) -> tuple[dict, dict | None]:
+        return movie, fetch_movie_details(client, movie["id"])
 
-        movie_id = movie["id"]
+    started = time.monotonic()
 
-        title = movie.get(
-            "title",
-            "Unknown",
-        )
-
-        print(
-            f"[{index}/{len(remaining)}] "
-            f"{title} "
-            f"({movie_id})"
-        )
-
-        details = fetch_movie_details(
-            client,
-            movie_id,
-        )
-
-        if details is None:
-
-            print(
-                "    ✗ Failed"
-            )
-
-            failed_ids.add(
-                movie_id
-            )
-
-        else:
-
-            print(
-                "    ✓ Success"
-            )
-
-            append_detail(
-                details
-            )
-
-            completed_ids.add(
-                movie_id
-            )
-
-            failed_ids.discard(
-                movie_id
-            )
-
-        if (
-            index % CHECKPOINT_INTERVAL == 0
-            or index == len(remaining)
+    # Downloads run in parallel; only this thread writes to disk.
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for index, (movie, details) in enumerate(
+            pool.map(fetch, remaining), start=1
         ):
+            if details is None:
+                failed_ids.add(movie["id"])
+            else:
+                append_detail(details)
+                completed_ids.add(movie["id"])
+                failed_ids.discard(movie["id"])
 
-            save_checkpoint(
-                completed_ids,
-                failed_ids,
-            )
-
-            print(
-                f"    Checkpoint saved "
-                f"({len(completed_ids)} "
-                f"completed)"
-            )
-
-        time.sleep(
-            REQUEST_DELAY_SECONDS
-        )
+            if index % CHECKPOINT_INTERVAL == 0 or index == len(remaining):
+                save_checkpoint(completed_ids, failed_ids)
+                pace = (time.monotonic() - started) / index
+                left = pace * (len(remaining) - index) / 60
+                print(f"[{index}/{len(remaining)}] about {left:.0f} min left")
 
     print()
     print("=" * 60)

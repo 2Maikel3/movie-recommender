@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildTitleLookup, findTitles } from "@/lib/search/entities";
 import { embedQuery } from "@/lib/search/embed";
 import { findFilm, search, similarTo } from "@/lib/search/engine";
-import { normalise } from "@/lib/search/text";
+import { editDistance, normalise, stem } from "@/lib/search/text";
+import { understand } from "@/lib/search/understand";
+import stems from "../../contracts/stems.json";
 import { loadSample } from "./helpers";
 
 const noEmbedding = async () => null;
@@ -12,31 +13,73 @@ describe("text", () => {
     expect(normalise("Amor en París!")).toBe("amor en paris");
     expect(normalise("Lluvia de neón")).toBe("lluvia de neon");
   });
-});
 
-describe("title recognition", () => {
-  it("finds several titles and leaves the rest of the query", async () => {
-    const pkg = await loadSample();
-    const lookup = buildTitleLookup(pkg.titleIndex);
-
-    const { matches, rest } = findTitles(
-      "quiero algo como Arenas de Arrakor con ambientación de Neon Rain y más acción",
-      lookup,
-    );
-
-    expect(matches.map((m) => pkg.films[m.film].id).sort()).toEqual([101, 103]);
-    expect(rest).toContain("accion");
-    expect(rest).not.toContain("arrakor");
+  it("stems like the Python pipeline", () => {
+    for (const [word, expected] of Object.entries(stems)) expect(stem(word)).toBe(expected);
   });
 
-  it("prefers the longest title", async () => {
-    const pkg = await loadSample();
-    const { matches } = findTitles(
-      "sands of arrakor part two",
-      buildTitleLookup(pkg.titleIndex),
-    );
+  it("measures typos, swapped letters included", () => {
+    expect(editDistance("jhon", "john", 1)).toBe(1);
+    expect(editDistance("poter", "potter", 1)).toBe(1);
+    expect(editDistance("alien", "dune", 1)).toBe(2);
+  });
+});
 
-    expect(matches.map((m) => pkg.films[m.film].id)).toEqual([102]);
+describe("understanding a query", () => {
+  const read = async (query: string) => {
+    const pkg = await loadSample();
+    const result = understand(pkg, query);
+    return {
+      ...result,
+      seeds: result.seeds.map((row) => pkg.films[row].id),
+      exact: result.exact.map((row) => pkg.films[row].id),
+      asked: result.constraints.map((c) => `${c.not ? "not " : ""}${c.kind}:${c.value}`),
+    };
+  };
+
+  it("finds several reference titles and leaves the rest", async () => {
+    const result = await read("quiero algo como Arenas de Arrakor con ambientación de Neon Rain y robots");
+
+    expect(result.seeds.sort()).toEqual([101, 103]);
+    expect(result.content).toEqual(["robots"]);
+  });
+
+  it("prefers the longest title and accepts a list of titles", async () => {
+    expect((await read("como sands of arrakor part two")).seeds).toEqual([102]);
+    expect((await read("Neon Rain y Chrome Ghosts")).seeds.sort()).toEqual([103, 104]);
+  });
+
+  it("treats a bare title as a lookup, with typos too", async () => {
+    expect((await read("neon rain")).exact).toEqual([103]);
+    const typo = await read("sands of arakor");
+    expect(typo.exact).toEqual([101]);
+    expect(typo.corrected).toBe("sands of arrakor");
+  });
+
+  it("reads genre, language, decade, length and people", async () => {
+    expect((await read("comedias románticas coreanas de los 90")).asked).toEqual([
+      "genre:Comedy",
+      "genre:Romance",
+      "language:ko",
+      "years:1990-1999",
+    ]);
+    expect((await read("terror de menos de 90 minutos")).asked).toEqual(["genre:Horror", "duration:<90"]);
+    expect((await read("algo de Lena Ortiz")).asked).toEqual(["person:Lena Ortiz"]);
+    expect((await read("drama de 2010 en adelante")).asked[1]).toMatch(/^years:2010-/);
+    expect((await read("ciencia ficción antes de 1980")).asked).toEqual([
+      "genre:Science Fiction",
+      "years:1800-1979",
+    ]);
+  });
+
+  it("understands what the query rules out", async () => {
+    expect((await read("comedia que no sea romántica")).asked).toEqual(["genre:Comedy", "not genre:Romance"]);
+    expect((await read("algo sin violencia")).asked).toEqual(["not word:violencia"]);
+    expect((await read("engaña a todos sin saberlo")).asked).toEqual([]);
+  });
+
+  it("ignores who the film is for and small talk", async () => {
+    expect((await read("quiero una peli para ver con mis padres")).content).toEqual([]);
   });
 });
 
@@ -61,8 +104,17 @@ describe("search", () => {
     expect(result.hits[0].because).toEqual([101]);
   });
 
-  it("falls back to keywords when there is no embedding provider", async () => {
+  it("puts the film first when the query is its title", async () => {
     const pkg = await loadSample();
+
+    const result = await search(pkg, "sands of arrakor", { embed: noEmbedding });
+
+    expect(result.mode).toBe("lookup");
+    expect(result.hits.slice(0, 2).map((h) => h.film.id)).toEqual([101, 102]);
+  });
+
+  it("still works by words with a package that has no search index", async () => {
+    const pkg = { ...(await loadSample()), textIndex: null };
 
     const result = await search(pkg, "android detective dystopian city", {
       embed: noEmbedding,
@@ -87,7 +139,7 @@ describe("search", () => {
     const dims = pkg.manifest.embedding.dimensions;
     const fake = async () => new Float32Array(dims).fill(1 / Math.sqrt(dims));
 
-    const result = await search(pkg, "como Neon Rain pero con romance", {
+    const result = await search(pkg, "como Neon Rain pero con policías", {
       embed: fake,
     });
 

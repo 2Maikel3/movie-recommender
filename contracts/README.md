@@ -15,6 +15,9 @@ y `K = neighbors.k`, tal como los declara `manifest.json`:
 | `neighbors.bin` | `uint32[N*K]` índices de película, seguido de `float32[N*K]` similitudes. Fila `i` ordenada de más a menos parecida; no incluye la propia película |
 | `moods.json` (opcional) | JSON: `scale`, `moods [{id, label {es, en}, terms}]`, `feeling_terms`. Vocabulario de sensaciones; `terms` están normalizados y un `*` final indica prefijo |
 | `moods.u8.bin` (opcional) | `uint8[N*M]`, `M = moods.count`; fila `i` = película `i`, columna `j` = `moods[j]`. Intensidad = `x / moods.scale` (0..1) |
+| `terms.txt` (opcional) | Vocabulario del índice, una raíz por línea, de más a menos frecuente. Las primeras `search.semantic_terms` tienen vector |
+| `postings.bin` (opcional) | `uint32[terms+1]` desplazamientos, `uint32[P]` películas y `uint8[P]` pesos BM25F, con `P = search.postings`. La raíz `t` ocupa `[off[t], off[t+1])` |
+| `semantic.bin` (opcional) | `float32[S]` peso de cada raíz, `int8[S*d]` vectores de las raíces e `int8[N*d]` vectores de las películas, con `S = search.semantic_terms` y `d = search.dimensions` |
 | `title_index.json` | Lista de `{t, i}`: título normalizado (minúsculas, sin acentos ni puntuación) → índice de película |
 
 Los dos ficheros de sensaciones van juntos: si `manifest.json` tiene la clave
@@ -22,6 +25,12 @@ Los dos ficheros de sensaciones van juntos: si `manifest.json` tiene la clave
 sin ellos sigue siendo válido; la web simplemente no ofrece búsqueda por sensaciones.
 Se calculan en `src/pipeline/moods.py` con keywords de TMDB, géneros y similitud
 del vector de la película con una descripción de cada sensación (mismo modelo).
+
+Los tres ficheros del índice también van juntos: si `manifest.json` tiene la clave
+`search {terms, postings, semantic_terms, dimensions}`, están los tres en `files`. El vector de una
+consulta es la suma de `peso * vector` de sus raíces: no hace falta ningún modelo. Sin ellos, la web
+construye en memoria un índice solo de palabras. `stem()` está en Python y en TypeScript y debe dar
+lo mismo; `contracts/stems.json` lo comprueba en ambos lados.
 
 Reglas:
 

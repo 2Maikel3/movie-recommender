@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { DataPackage, Film, Manifest, MoodVocabulary } from "./types";
+import type { DataPackage, Film, Manifest, MoodVocabulary, TextIndex } from "./types";
 
 export const FORMAT_VERSION = 1;
 
@@ -11,6 +11,8 @@ const REQUIRED_FILES = [
 ] as const;
 
 const MOOD_FILES = ["moods.json", "moods.u8.bin"] as const;
+
+const SEARCH_FILES = ["terms.txt", "postings.bin", "semantic.bin"] as const;
 
 /** Fetches one package file as bytes (from disk, or from a URL in production). */
 export type FileSource = (name: string) => Promise<Uint8Array>;
@@ -41,8 +43,12 @@ export async function readPackage(source: FileSource): Promise<DataPackage> {
   }
 
   const files: Record<string, Uint8Array> = {};
-  const names = manifest.moods ? [...REQUIRED_FILES, ...MOOD_FILES] : REQUIRED_FILES;
-  for (const name of names) {
+  const names = [
+    ...REQUIRED_FILES,
+    ...(manifest.moods ? MOOD_FILES : []),
+    ...(manifest.search ? SEARCH_FILES : []),
+  ];
+  const load = async (name: string) => {
     const entry = manifest.files[name];
     if (!entry) throw new Error(`Manifest is missing ${name}`);
     const bytes = await source(name);
@@ -50,7 +56,8 @@ export async function readPackage(source: FileSource): Promise<DataPackage> {
       throw new Error(`Checksum mismatch for ${name}`);
     }
     files[name] = bytes;
-  }
+  };
+  await Promise.all(names.map(load));
 
   const count = manifest.film_count;
   const { dimensions } = manifest.embedding;
@@ -89,5 +96,39 @@ export async function readPackage(source: FileSource): Promise<DataPackage> {
     titleIndex: parseJson(files["title_index.json"]),
     moods,
     moodScores,
+    textIndex: manifest.search ? readTextIndex(manifest, files) : null,
+  };
+}
+
+function readTextIndex(manifest: Manifest, files: Record<string, Uint8Array>): TextIndex {
+  const { terms, postings, semantic_terms: count, dimensions } = manifest.search!;
+  const names = new TextDecoder().decode(files["terms.txt"]).split("\n");
+  const lists = toArrayBuffer(files["postings.bin"]);
+  const semantic = toArrayBuffer(files["semantic.bin"]);
+
+  const listsStart = (terms + 1) * 4;
+  const impactsStart = listsStart + postings * 4;
+  const termsStart = count * 4;
+  const filmsStart = termsStart + count * dimensions;
+  if (
+    names.length !== terms ||
+    lists.byteLength !== impactsStart + postings ||
+    semantic.byteLength !== filmsStart + manifest.film_count * dimensions
+  ) {
+    throw new Error("search index files have an unexpected size");
+  }
+
+  return {
+    terms: new Map(names.map((name, position) => [name, position])),
+    offsets: new Uint32Array(lists, 0, terms + 1),
+    postings: new Uint32Array(lists, listsStart, postings),
+    impacts: new Uint8Array(lists, impactsStart, postings),
+    semantic: {
+      count,
+      dimensions,
+      weights: new Float32Array(semantic, 0, count),
+      terms: new Int8Array(semantic, termsStart, count * dimensions),
+      films: new Int8Array(semantic, filmsStart),
+    },
   };
 }

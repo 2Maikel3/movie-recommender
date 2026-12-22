@@ -34,6 +34,37 @@
     "title_index.json": {
       "sha256": "b56cc8b3b8c19e0bdc9e635dbe1ec29fc0f7df57c992762c25bb7961e21676ce",
       "bytes": 460270
+    },
+    "terms.txt": {
+      "sha256": "2211e53da7ff09b675ef7386c6d7971a23697eb199957efed2ed1f22ec68f439",
+      "bytes": 608869
+    },
+    "postings.bin": {
+      "sha256": "7d18230ee1fe6f020a00524894202811454a7998e1a674ed575825ebbd66e8a8",
+      "bytes": 3868805
+    },
+    "semantic.bin": {
+      "sha256": "5e312cc715f8cd9637eb9042f378fccc8eb6d077d48e3b695268337992eecc32",
+      "bytes": 8094544
+    },
+    "moods.json": {
+      "sha256": "1fca723f990d4aec87be1ea18ce44a682a09e1811d9cbecf57a5044430687a6d",
+      "bytes": 4837
+    },
+    "moods.u8.bin": {
+      "sha256": "c8eacce16522f1de66477d8ee2e9c497783b339c93e1f582381d8333d2348fa9",
+      "bytes": 171816
     }
+  },
+  "search": {
+    "terms": 77244,
+    "postings": 711965,
+    "semantic_terms": 24084,
+    "dimensions": 256
+  },
+  "moods": {
+    "count": 24,
+    "scale": 255,
+    "layout": "uint8[film_count*count], row i = film i, column j = moods.json moods[j]"
   }
 }

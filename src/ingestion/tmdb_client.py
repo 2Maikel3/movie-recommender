@@ -1,4 +1,5 @@
 import os
+import time
 
 import requests
 from dotenv import load_dotenv
@@ -11,6 +12,7 @@ class TMDBClient:
     """Client for the TMDB API."""
 
     BASE_URL = "https://api.themoviedb.org/3"
+    MAX_ATTEMPTS = 5
 
     def __init__(self) -> None:
         token = os.getenv("TMDB_API_TOKEN")
@@ -36,17 +38,31 @@ class TMDBClient:
         endpoint: str,
         params: dict | None = None,
     ) -> dict:
-        """Perform a GET request against TMDB."""
+        """Perform a GET request, waiting out rate limits and brief failures."""
 
-        response = self.session.get(
-            f"{self.BASE_URL}{endpoint}",
-            params=params,
-            timeout=30,
-        )
+        for attempt in range(1, self.MAX_ATTEMPTS + 1):
+            last = attempt == self.MAX_ATTEMPTS
+            try:
+                response = self.session.get(
+                    f"{self.BASE_URL}{endpoint}",
+                    params=params,
+                    timeout=30,
+                )
+            except (requests.ConnectionError, requests.Timeout):
+                if last:
+                    raise
+                time.sleep(2**attempt)
+                continue
 
-        response.raise_for_status()
+            if (response.status_code == 429 or response.status_code >= 500) and not last:
+                retry_after = response.headers.get("Retry-After", "")
+                time.sleep(int(retry_after) if retry_after.isdigit() else 2**attempt)
+                continue
 
-        return response.json()
+            response.raise_for_status()
+            return response.json()
+
+        raise RuntimeError("unreachable")
 
     def discover_movies(
         self,

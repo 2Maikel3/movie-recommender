@@ -57,12 +57,12 @@ Desde el JSONL de detalles se genera el paquete versionado que consumirá la
 web (contrato en [`contracts/README.md`](contracts/README.md)):
 
 ```bash
-python -m src.pipeline.build                       # vectoriza con el AI Gateway (AI_GATEWAY_API_KEY)
+python -m src.pipeline.build                       # modelo local gratuito (extra "ml")
+python -m src.pipeline.build --index-only          # solo rehace el índice de búsqueda
 python -m src.pipeline.build --embedder hashing    # prueba rápida sin modelo
 ```
 
-Escribe `data/package/`. Todo el proceso, de TMDB al paquete, está en `./scripts/build_data.sh` (ver [`docs/RUNBOOK.md`](docs/RUNBOOK.md)). El modelo por defecto es provisional: la fase 2
-compara modelos con el benchmark y fija el definitivo.
+Escribe `data/package/`. Todo el proceso, de TMDB al paquete, está en `./scripts/build_data.sh` (ver [`docs/RUNBOOK.md`](docs/RUNBOOK.md)).
 
 ## Web (Next.js)
 
@@ -82,8 +82,13 @@ Variables de entorno:
 | --- | --- |
 | `PACKAGE_DIR` | Carpeta con un paquete real, p. ej. `../data/package` |
 | `PACKAGE_URL` | URL base de un paquete publicado (Vercel Blob), para producción |
-| `GEMINI_API_KEY` | Gratis ([AI Studio](https://aistudio.google.com/apikey)). Activa la búsqueda semántica del texto libre si el paquete se generó con `EMBEDDER=gemini` (vectoriza la consulta con el mismo modelo del catálogo) |
-| `AI_GATEWAY_API_KEY` | Igual, pero para paquetes generados con `gateway:...` (de pago). Activa la búsqueda semántica del texto libre (vectoriza la consulta vía Vercel AI Gateway con el mismo modelo del catálogo). Sin ella, el texto libre se busca por palabras |
+| `GEMINI_API_KEY` | Opcional. Si el paquete se generó con `EMBEDDER=gemini`, suma el vector de Gemini de la consulta al índice local |
+| `AI_GATEWAY_API_KEY` | Opcional y de pago. Igual, para paquetes generados con `gateway:...` |
+
+El buscador no necesita ninguna clave: el texto libre se resuelve con el índice del paquete.
+
+La calidad se mide con `web/tests/relevance/cases.json` (consultas reales y lo que deberían
+encontrar). `npm test` falla si una consulta que funcionaba deja de hacerlo de forma apreciable.
 
 ## Estructura
 
