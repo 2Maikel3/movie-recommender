@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Logo } from "@/components/Logo";
 import { isLang, LANGS, t } from "@/lib/i18n";
 import "../globals.css";
 
@@ -31,9 +32,12 @@ export default async function LangLayout({
         <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
           <Link
             href={`/${lang}`}
-            className="font-display text-xl tracking-tight text-text hover:text-accent"
+            className="flex items-center gap-2 font-display text-xl tracking-tight text-text hover:text-accent"
           >
-            Movie<span className="text-accent">Finder</span>
+            <Logo className="h-6 w-auto text-accent" />
+            <span>
+              Movie<span className="text-accent">Finder</span>
+            </span>
           </Link>
           <Link
             href={`/${other}`}
