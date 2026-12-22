@@ -34,7 +34,7 @@ export default async function LangLayout({
             href={`/${lang}`}
             className="flex items-center gap-2 font-display text-xl tracking-tight text-text hover:text-accent"
           >
-            <Logo className="h-6 w-auto text-accent" />
+            <Logo className="h-7 w-7" />
             <span>
               Movie<span className="text-accent">Finder</span>
             </span>
