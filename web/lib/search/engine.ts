@@ -63,8 +63,10 @@ const MISSED_CONSTRAINT = 0.3;
 /** People and platforms are all or nothing: a film without them is hardly an answer. */
 const MISSED_FACT = 0.05;
 /** How much of the score depends on being a well-known, well-rated film. */
-const PRIOR_WEIGHT = 0.45;
-const BEST_PRIOR_WEIGHT = 0.75;
+const PRIOR_WEIGHT = 0.8;
+/** Next to a reference film, likeness matters more than fame. */
+const REFERENCE_PRIOR_WEIGHT = 0.6;
+const BEST_PRIOR_WEIGHT = 0.9;
 /** Results far below the best one are noise. */
 const MIN_RELATIVE_SCORE = 0.25;
 
@@ -75,7 +77,8 @@ const SUBJECT_MOODS = new Set(
 
 /** 0..1: known by many people and well rated. */
 export function filmPrior(film: Film): number {
-  const known = Math.min(Math.log10(film.votes + 1) / 4, 1);
+  // Squared: in a large catalogue obscure films would otherwise crowd out known ones.
+  const known = Math.min(Math.log10(film.votes + 1) / 4.3, 1) ** 2;
   const rated = Math.min(Math.max((film.quality - 5) / 3.5, 0), 1);
   return 0.6 * known + 0.4 * rated;
 }
@@ -102,7 +105,7 @@ function seedSimilarity(pkg: DataPackage, seeds: number[]): Float32Array {
   for (let i = 0; i < total; i++) {
     const values = each.map((scores) => scores[i]);
     const mean = values.reduce((a, b) => a + b, 0) / values.length;
-    out[i] = 0.5 * mean + 0.5 * Math.min(...values);
+    out[i] = 0.8 * mean + 0.2 * Math.min(...values);
   }
   return out;
 }
@@ -212,7 +215,8 @@ export async function search(
   const avoidRows = rowsWith(index, read.avoid.map(stem));
   const avoidMoods = moodIndex ? detectMoods(moodIndex, read.avoid).moods : [];
 
-  const priorWeight = read.best || weights === 0 ? BEST_PRIOR_WEIGHT : PRIOR_WEIGHT;
+  const priorWeight =
+    seeds.length > 0 ? REFERENCE_PRIOR_WEIGHT : read.best || weights === 0 ? BEST_PRIOR_WEIGHT : PRIOR_WEIGHT;
   const hits: SearchHit[] = [];
   const because = seeds.map((s) => pkg.films[s].id);
   for (let i = 0; i < total; i++) {

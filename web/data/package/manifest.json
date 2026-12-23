@@ -1,8 +1,8 @@
 {
   "format_version": 1,
-  "package_version": "20261219-225434",
-  "created_at": "2026-12-19T22:54:34.415650+00:00",
-  "film_count": 7159,
+  "package_version": "20261223-081353",
+  "created_at": "2026-12-23T08:13:53.650690+00:00",
+  "film_count": 31073,
   "languages": [
     "es",
     "en"
@@ -14,57 +14,57 @@
     "scale": 127
   },
   "neighbors": {
-    "k": 50,
+    "k": 24,
     "source": "tfidf",
     "layout": "uint32[film_count*k] indices then float32[film_count*k] scores, little-endian"
   },
+  "moods": {
+    "count": 24,
+    "scale": 255,
+    "layout": "uint8[film_count*count], row i = film i, column j = moods.json moods[j]"
+  },
+  "search": {
+    "terms": 162352,
+    "postings": 3118772,
+    "semantic_terms": 48081,
+    "dimensions": 256
+  },
   "files": {
     "films.json": {
-      "sha256": "11c43a2d0e43e751b6e1f17c157b2601267f610127eb1c6ddf0a6318a1fe30ae",
-      "bytes": 9881183
+      "sha256": "c908e8b0825737057a66e7ce1741a20e060ffb55c9525efd255b0a29cbf1daff",
+      "bytes": 40775564
     },
     "vectors.i8.bin": {
-      "sha256": "d38798a28d06b09afdf4f57c3d41eed4baaafc2829144c644cffc1b87383b3b1",
-      "bytes": 2749056
+      "sha256": "c279c3f0851fc44d7f29501557cfd86b9098efd0263dbcfe6c93d7b3845ea073",
+      "bytes": 11932032
     },
     "neighbors.bin": {
-      "sha256": "3834b00c77f716dc960703bbe96316f7d91c8e804eaad895ea68e0d710976663",
-      "bytes": 2863600
+      "sha256": "b6a0625acee997b43c42c59eb76feb31095367f7973eecd144daa7313a224c94",
+      "bytes": 5966016
     },
     "title_index.json": {
-      "sha256": "b56cc8b3b8c19e0bdc9e635dbe1ec29fc0f7df57c992762c25bb7961e21676ce",
-      "bytes": 460270
-    },
-    "terms.txt": {
-      "sha256": "2211e53da7ff09b675ef7386c6d7971a23697eb199957efed2ed1f22ec68f439",
-      "bytes": 608869
-    },
-    "postings.bin": {
-      "sha256": "7d18230ee1fe6f020a00524894202811454a7998e1a674ed575825ebbd66e8a8",
-      "bytes": 3868805
-    },
-    "semantic.bin": {
-      "sha256": "5e312cc715f8cd9637eb9042f378fccc8eb6d077d48e3b695268337992eecc32",
-      "bytes": 8094544
+      "sha256": "221b63b4b7a03f0357d0e114fc6a5acd5abac5117504962aae86026d6aa129a3",
+      "bytes": 2092801
     },
     "moods.json": {
       "sha256": "1fca723f990d4aec87be1ea18ce44a682a09e1811d9cbecf57a5044430687a6d",
       "bytes": 4837
     },
     "moods.u8.bin": {
-      "sha256": "c8eacce16522f1de66477d8ee2e9c497783b339c93e1f582381d8333d2348fa9",
-      "bytes": 171816
+      "sha256": "5caa424f5c386e6a4eccc3361833528488474563e65025bd45c382db651877a6",
+      "bytes": 745752
+    },
+    "terms.txt": {
+      "sha256": "56aca39d63b150d7d7b02414834f3ac753f0dece4b0f5775b15fb6a4dbd9d108",
+      "bytes": 1308816
+    },
+    "postings.bin": {
+      "sha256": "e5f03831880f0da5247df84bbd6b82a8120443837f904c649f29cad5ac5572fe",
+      "bytes": 16243272
+    },
+    "semantic.bin": {
+      "sha256": "a5b1fa51bcd0298ff0bd92afa1c877110ca6601c8d7b12fba992f0bda9fead07",
+      "bytes": 20455748
     }
-  },
-  "search": {
-    "terms": 77244,
-    "postings": 711965,
-    "semantic_terms": 24084,
-    "dimensions": 256
-  },
-  "moods": {
-    "count": 24,
-    "scale": 255,
-    "layout": "uint8[film_count*count], row i = film i, column j = moods.json moods[j]"
   }
 }

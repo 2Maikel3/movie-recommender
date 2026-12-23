@@ -316,9 +316,11 @@ def ingest_details() -> None:
         f"{len(failed_ids)}"
     )
 
+    pending = sum(1 for movie in movies if movie["id"] not in completed_ids)
+
     print(
         f"Remaining: "
-        f"{total - len(completed_ids)}"
+        f"{pending}"
     )
 
     print(
