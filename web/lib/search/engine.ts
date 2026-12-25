@@ -1,7 +1,7 @@
-import type { DataPackage, Film } from "@/lib/package/types";
+import type { DataPackage, Film, TextIndex } from "@/lib/package/types";
 import { embedQuery } from "./embed";
 import { EMPTY_FILTERS, filterPredicate, hasFilters, type Filters } from "./filters";
-import { getTextIndex, lexicalScores, rowsWith, semanticQuery } from "./lexical";
+import { documentFrequency, getTextIndex, lexicalScores, rowsWith, semanticQuery } from "./lexical";
 import {
   detectMoods,
   dominantMoods,
@@ -11,7 +11,8 @@ import {
   moodSimilarity,
   type MoodIndex,
 } from "./moods";
-import { stem } from "./text";
+import { impliedGenres, meaningScores, topicSimilarity, topMatches } from "./topic";
+import { contentTokens, stem } from "./text";
 import { getCatalogue, understand, type Constraint } from "./understand";
 import { cosines, rescale, rowVector } from "./vectors";
 
@@ -53,7 +54,13 @@ export interface SearchResponse {
 // Relative weight of each signal once rescaled to 0..1 (tuned with tests/relevance).
 const WORDS_WEIGHT = 0.6;
 const MEANING_WEIGHT = 1;
-const TITLE_WORDS_WEIGHT = 0.5;
+const TITLE_WORDS_WEIGHT = 0.25;
+/** Likeness to the films that best match a short query, relative to everything else. */
+const TOPIC_WEIGHT = 1;
+/** Being of the genre those films share. */
+const IMPLIED_GENRE_WEIGHT = 0.6;
+/** Longer queries describe one plot, not a topic with many films. */
+const MAX_TOPIC_STEMS = 3;
 const MOOD_WEIGHT = 0.5;
 /** Share of a mentioned title's weight given to its mood profile. */
 const TITLE_MOOD_WEIGHT = 0.15;
@@ -63,12 +70,20 @@ const MISSED_CONSTRAINT = 0.3;
 /** People and platforms are all or nothing: a film without them is hardly an answer. */
 const MISSED_FACT = 0.05;
 /** How much of the score depends on being a well-known, well-rated film. */
-const PRIOR_WEIGHT = 0.8;
+const PRIOR_WEIGHT = 0.85;
 /** Next to a reference film, likeness matters more than fame. */
 const REFERENCE_PRIOR_WEIGHT = 0.6;
 const BEST_PRIOR_WEIGHT = 0.9;
 /** Results far below the best one are noise. */
 const MIN_RELATIVE_SCORE = 0.25;
+
+/** A film this little known does not own a common word that happens to be its title. */
+const MIN_TITLE_VOTES = 500;
+/** Films that must use a word for it to be a topic. */
+const MIN_TOPIC_FILMS = 40;
+const MAX_TOPIC_TITLE_WORDS = 2;
+/** Where that film still shows up in the results. */
+const TOPIC_TITLE_POSITION = 3;
 
 /** Mood words that are also a subject, so they still count as text. */
 const SUBJECT_MOODS = new Set(
@@ -140,6 +155,13 @@ export async function search(
   if (!text) return browse(pkg, keep, moodIndex, filterMoods, limit);
 
   const read = understand(pkg, text);
+  const titleRow = read.exact[0] ?? -1;
+  if (titleRow >= 0 && isTopic(pkg, read.corrected ?? text, titleRow)) {
+    // "superheroes" is the title of a little-known romance: search the topic instead.
+    read.exact = [];
+    read.content = contentTokens(read.corrected ?? text);
+    read.rest = read.content;
+  }
   if (read.exact.length > 0) {
     return { ...lookup(pkg, read.exact, keep, limit), corrected: read.corrected };
   }
@@ -186,11 +208,8 @@ export async function search(
     add(lexicalScores(index, stems, total), WORDS_WEIGHT * share);
     if (seeds.length === 0) add(titleScores(pkg, stems), TITLE_WORDS_WEIGHT);
 
-    const meaning = semanticQuery(index, stems);
-    if (meaning && index.semantic) {
-      const { films, dimensions } = index.semantic;
-      add(rescale(cosines(films, dimensions, meaning)), MEANING_WEIGHT * share);
-    }
+    const meaning = seeds.length > 0 ? plainMeaning(index, stems) : meaningScores(index, stems);
+    if (meaning) add(meaning, MEANING_WEIGHT * share);
     // An embeddings API is optional: it adds to the local index, never replaces it.
     const vector = await embed(words.length < 3 ? text : read.rest.join(" "), pkg.manifest);
     if (vector) {
@@ -198,6 +217,15 @@ export async function search(
         rescale(cosines(pkg.vectors, pkg.manifest.embedding.dimensions, vector)),
         MEANING_WEIGHT * share,
       );
+    }
+
+    if (index.semantic && seeds.length === 0 && stems.length <= MAX_TOPIC_STEMS) {
+      // The films that match best show what the topic is, whatever words name it.
+      const top = topMatches(relevance, (i) => filmPrior(pkg.films[i]));
+      const genres = impliedGenres(pkg, top);
+      const base = weights;
+      for (const { rows, share } of genres) add(rows, IMPLIED_GENRE_WEIGHT * share * base);
+      add(topicSimilarity(index.semantic, top), TOPIC_WEIGHT * base);
     }
     mode = seeds.length > 0 ? "titles+text" : meaning || vector ? "text" : "keywords";
   }
@@ -233,6 +261,13 @@ export async function search(
     hits.push({ film, score, because });
   }
   hits.sort((a, b) => b.score - a.score);
+  if (titleRow >= 0) {
+    const at = hits.findIndex((hit) => hit.film === pkg.films[titleRow]);
+    if (at > TOPIC_TITLE_POSITION) {
+      const [hit] = hits.splice(at, 1);
+      hits.splice(TOPIC_TITLE_POSITION, 0, { ...hit, score: hits[TOPIC_TITLE_POSITION - 1].score });
+    }
+  }
   const floor = (hits[0]?.score ?? 0) * MIN_RELATIVE_SCORE;
 
   const shownMoods =
@@ -247,6 +282,24 @@ export async function search(
     understood: constraints.map(({ kind, value, not }) => ({ kind, value, ...(not ? { not } : {}) })),
     corrected: read.corrected,
   };
+}
+
+/** True when a title is a common word or two and its film is little known. */
+function isTopic(pkg: DataPackage, title: string, row: number): boolean {
+  if (pkg.films[row].votes >= MIN_TITLE_VOTES) return false;
+  const words = contentTokens(title);
+  const index = getTextIndex(pkg);
+  return (
+    words.length > 0 &&
+    words.length <= MAX_TOPIC_TITLE_WORDS &&
+    words.every((word) => documentFrequency(index, stem(word)) >= MIN_TOPIC_FILMS)
+  );
+}
+
+function plainMeaning(index: TextIndex, stems: string[]): Float32Array | null {
+  const vector = semanticQuery(index, stems);
+  if (!vector || !index.semantic) return null;
+  return rescale(cosines(index.semantic.films, index.semantic.dimensions, vector));
 }
 
 /** 1 for films whose title has every word of the query ("harry potter"), else 0. */

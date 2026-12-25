@@ -1,6 +1,7 @@
 import type { DataPackage, Film } from "@/lib/package/types";
 import { search } from "@/lib/search/engine";
 import cases from "./cases.json";
+import topics from "./topics.json";
 
 interface Case {
   kind: string;
@@ -41,4 +42,40 @@ export async function measure(pkg: DataPackage) {
     Object.entries(byKind).map(([kind, all]) => [kind, all.reduce((a, b) => a + b, 0) / all.length]),
   );
   return { scores, failures };
+}
+
+interface TopicResult {
+  kind: string;
+  query: string;
+  top10: number;
+  top3: number;
+  titles: string[];
+}
+
+/**
+ * Short topic queries against well-known films about each topic. "topic" queries were used to
+ * tune the ranking and "topic-new" ones only to check it. The lists are not complete, so 1 is
+ * out of reach: compare the numbers between versions of the ranking.
+ */
+export async function measureTopics(pkg: DataPackage) {
+  const results: TopicResult[] = [];
+  for (const { kind, query, films } of topics) {
+    const { hits } = await search(pkg, query, { limit: 10, embed: async () => null });
+    const found = hits.map((hit) => films.includes(hit.film.id));
+    results.push({
+      kind,
+      query,
+      top10: found.filter(Boolean).length / 10,
+      top3: found.slice(0, 3).filter(Boolean).length / 3,
+      titles: hits.map((hit) => hit.film.title.en),
+    });
+  }
+  const mean = (kind: string, key: "top10" | "top3") => {
+    const group = results.filter((result) => result.kind === kind);
+    return group.reduce((sum, result) => sum + result[key], 0) / group.length;
+  };
+  const scores = Object.fromEntries(
+    ["topic", "topic-new"].map((kind) => [kind, { top10: mean(kind, "top10"), top3: mean(kind, "top3") }]),
+  );
+  return { scores, results };
 }

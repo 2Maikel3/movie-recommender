@@ -1,4 +1,4 @@
-import type { DataPackage, Film } from "@/lib/package/types";
+import type { DataPackage, Film, TextIndex } from "@/lib/package/types";
 import { buildCatalogue, type Catalogue } from "./catalogue";
 import { providerKey, STREAMING } from "./filters";
 import { documentFrequency, getTextIndex } from "./lexical";
@@ -39,8 +39,12 @@ interface Token {
   used: boolean;
 }
 
+/** Rarer words are too likely to be typos themselves. */
+const MIN_TERM_FILMS = 20;
 const MAX_TITLE_TOKENS = 8;
 const MAX_NAME_TOKENS = 4;
+/** Plots that use a surname as an ordinary word before it stops being only a name. */
+const MIN_COMMON_USES = 10;
 
 // Each entry is a list of normalised phrases. "*" matches any ending.
 const GENRES: [string, string[]][] = [
@@ -162,16 +166,36 @@ function correct(pkg: DataPackage, catalogue: Catalogue, tokens: Token[]): boole
     for (const [word, votes] of catalogue.words) {
       if (votes < minVotes || word[0] !== text[0] || Math.abs(word.length - text.length) > limit) continue;
       const distance = editDistance(text, word, limit);
+      if (distance > limit) continue;
       if (distance < bestDistance || (distance === bestDistance && votes > bestVotes)) {
         [best, bestDistance, bestVotes] = [word, distance, votes];
       }
     }
-    if (best && bestDistance <= limit) {
+    if (!best && seen === 0) best = closestTerm(index, stem(text), limit);
+    if (best) {
       token.text = best;
       changed = true;
     }
   }
   return changed;
+}
+
+/** The most used word of the plots and keywords that is almost the same ("ciberpunk"). */
+function closestTerm(index: TextIndex, wanted: string, limit: number): string | null {
+  let best: string | null = null;
+  let bestDistance = limit + 1;
+  let bestFilms = MIN_TERM_FILMS - 1;
+  for (const term of index.terms.keys()) {
+    if (term[0] !== wanted[0] || Math.abs(term.length - wanted.length) > limit) continue;
+    const films = documentFrequency(index, term);
+    if (films < MIN_TERM_FILMS) continue;
+    const distance = editDistance(wanted, term, limit);
+    if (distance > limit) continue;
+    if (distance < bestDistance || (distance === bestDistance && films > bestFilms)) {
+      [best, bestDistance, bestFilms] = [term, distance, films];
+    }
+  }
+  return best;
 }
 
 function matchesWord(pattern: string, word: string): boolean {
@@ -278,10 +302,21 @@ function findAvoided(tokens: Token[]): string[] {
   return avoid;
 }
 
+/** Plots write names with a capital letter, so a word they often write without one is not just a name. */
+function isCommonWord(films: Film[], word: string): boolean {
+  const pattern = new RegExp(`(?<![\\p{L}\\d])${word}(?![\\p{L}\\d])`, "u");
+  let uses = 0;
+  for (const { overview } of films) {
+    if (Object.values(overview).some((text) => pattern.test(text)) && ++uses >= MIN_COMMON_USES) return true;
+  }
+  return false;
+}
+
 /** Full names ("Woody Allen") or, on a second pass, well-known surnames ("de Nolan"). */
 function findPeople(
   tokens: Token[],
   catalogue: Catalogue,
+  films: Film[],
   rare: ((word: string) => boolean) | null,
 ): Constraint[] {
   const found: Constraint[] = [];
@@ -309,6 +344,9 @@ function findPeople(
       if (!surname || isFiller(key) || !rare(key)) continue;
       const announced = start > 0 && BEFORE_NAME.has(tokens[start - 1].text);
       const alone = tokens.every((t, i) => i === start || t.used || isFiller(t.text));
+      // "bandas de rock" is not about Chris Rock, but "pelis de Rock" is.
+      const written = start > 0 && span[0].capital;
+      if (!written && isCommonWord(films, key)) continue;
       if (announced || alone) add(surname, catalogue.people.get(surname)!.name, span);
     }
   }
@@ -362,6 +400,9 @@ function findYears(tokens: Token[]): Constraint | null {
       }
     }
 
+    // "antigua roma", "new york": the word describes the next one, not the film.
+    const next = tokens[i + 1];
+    if (next && !next.used && !isFiller(next.text)) continue;
     if (/^(reciente|recientes|modernas|moderna|actuales|recent|new)$/.test(text)) {
       take(i);
       return make(thisYear - 5, thisYear + 2);
@@ -444,7 +485,7 @@ export function understand(pkg: DataPackage, query: string): Understanding {
     const range = findPhrase(tokens, phrase);
     if (range) consume(tokens, range);
   }
-  const constraints: Constraint[] = findPeople(tokens, catalogue, null);
+  const constraints: Constraint[] = findPeople(tokens, catalogue, pkg.films, null);
   const seeds = findSeeds(pkg, tokens, catalogue);
 
   for (const [name, phrases] of PROVIDERS) {
@@ -461,7 +502,7 @@ export function understand(pkg: DataPackage, query: string): Understanding {
 
   // People before genres and languages: "Woody Allen", "Emma Stone".
   const limit = Math.max(20, pkg.films.length * 0.02);
-  constraints.push(...findPeople(tokens, catalogue, (word) => documentFrequency(index, stem(word)) < limit));
+  constraints.push(...findPeople(tokens, catalogue, pkg.films, (word) => documentFrequency(index, stem(word)) < limit));
 
   const read = (kind: "genre" | "language", table: [string, string[]][]) => {
     for (const [value, phrases] of table) {

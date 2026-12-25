@@ -87,8 +87,14 @@ Variables de entorno:
 
 El buscador no necesita ninguna clave: el texto libre se resuelve con el índice del paquete.
 
+Orden de resultados (`web/lib/search/engine.ts`): parecido con la consulta multiplicado por lo
+conocida y bien valorada que es la película. En consultas cortas ("far west", "mafia"),
+`topic.ts` toma las películas que mejor encajan como ejemplos del tema, sube las que se parecen
+a ellas y las de su mismo género. No hay listas de sinónimos por tema.
+
 La calidad se mide con `web/tests/relevance/cases.json` (consultas reales y lo que deberían
-encontrar). `npm test` falla si una consulta que funcionaba deja de hacerlo de forma apreciable.
+encontrar) y `topics.json` (103 temas con películas conocidas de cada uno; los `topic-new` no se
+usan para ajustar pesos, solo para comprobar). `npm test` falla si una consulta que funcionaba deja de hacerlo de forma apreciable.
 
 ## Estructura
 
