@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from src.pipeline.contract import LANGUAGES
+from src.pipeline.contract import LANGUAGES, MOVIE, SERIES
 from src.ranking.quality_score import (
     RatingParameters,
     calculate_global_mean,
@@ -75,11 +75,13 @@ def names(items, key="name") -> list[str]:
 
 
 def directors(movie: dict) -> list[str]:
+    """Directors of a film or creators of a series."""
+
     crew = movie.get("credits", {}).get("crew", [])
     return [
         clean(person["name"])
         for person in crew
-        if person.get("job") == "Director" and person.get("name")
+        if person.get("job") in ("Director", "Creator") and person.get("name")
     ]
 
 
@@ -151,18 +153,33 @@ def rating_parameters(movies: list[dict]) -> RatingParameters:
     )
 
 
+def year_of(day: str | None) -> int | None:
+    year = (day or "")[:4]
+    return int(year) if year.isdigit() else None
+
+
+def series_facts(series: dict) -> dict:
+    return {
+        "seasons": series.get("seasons"),
+        "episodes": series.get("episodes"),
+        "ended": not series.get("in_production"),
+        "last_year": year_of(series.get("last_air_date")),
+    }
+
+
 def build_film(movie: dict, parameters: RatingParameters) -> dict:
     texts = localised(movie)
-    release = movie.get("release_date") or ""
+    media = movie.get("media", MOVIE)
 
     return {
         "id": int(movie["id"]),
+        "media": media,
         "title": {
             **texts["title"],
             "original": clean(movie.get("original_title")),
         },
         "overview": texts["overview"],
-        "year": int(release[:4]) if release[:4].isdigit() else None,
+        "year": year_of(movie.get("release_date")),
         "genres": names(movie.get("genres", [])),
         "rating": movie.get("vote_average") or 0.0,
         "votes": movie.get("vote_count") or 0,
@@ -181,4 +198,5 @@ def build_film(movie: dict, parameters: RatingParameters) -> dict:
         "directors": directors(movie),
         "cast": cast(movie, 5),
         "providers_es": providers_es(movie),
+        **(series_facts(movie) if media == SERIES else {}),
     }

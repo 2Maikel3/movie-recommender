@@ -10,9 +10,11 @@ from dotenv import load_dotenv
 from src.database.catalog_loader import load_movies
 from src.pipeline.embedders import get_embedder
 from src.pipeline.export import DEFAULT_NEIGHBORS, add_search_index, build_package
+from src.pipeline.series import load_series
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_INPUT = PROJECT_ROOT / "data" / "raw" / "tmdb_movie_details.jsonl"
+DEFAULT_SERIES = PROJECT_ROOT / "data" / "raw" / "tmdb_series_details.jsonl"
 DEFAULT_OUTPUT = PROJECT_ROOT / "data" / "package"
 
 # Free and local. Free text does not depend on it: queries use the search index.
@@ -24,6 +26,11 @@ def main(argv: list[str] | None = None) -> None:
         description="Build the versioned data package for the web app."
     )
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
+    parser.add_argument(
+        "--series",
+        type=Path,
+        help="series details (default: data/raw/tmdb_series_details.jsonl, if it exists)",
+    )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument(
         "--embedder",
@@ -48,6 +55,14 @@ def main(argv: list[str] | None = None) -> None:
 
     movies = load_movies(args.input)
     print(f"Movies: {len(movies)} from {args.input}")
+    # The default series only go with the default films, not with a custom --input.
+    series_path = args.series
+    if series_path is None and args.input == DEFAULT_INPUT and DEFAULT_SERIES.exists():
+        series_path = DEFAULT_SERIES
+    if series_path:
+        series = load_series(series_path)
+        print(f"Series: {len(series)} from {series_path}")
+        movies += series
 
     if args.index_only:
         manifest = add_search_index(movies, args.output)
@@ -60,7 +75,6 @@ def main(argv: list[str] | None = None) -> None:
     embedder = get_embedder(args.embedder)
     manifest = build_package(
         movies,
-        args.input,
         args.output,
         embedder,
         neighbors=args.neighbors,
@@ -68,7 +82,7 @@ def main(argv: list[str] | None = None) -> None:
 
     print(
         f"Package {manifest['package_version']} written to {args.output} "
-        f"({manifest['film_count']} films, {manifest['embedding']['model']})"
+        f"({manifest['media']}, {manifest['embedding']['model']})"
     )
 
 

@@ -35,7 +35,6 @@ def built(tmp_path_factory, fixture_movies_path):
     movies = load_movies(fixture_movies_path)
     manifest = build_package(
         movies,
-        fixture_movies_path,
         output,
         HashingEmbedder(64),
         neighbors=5,
@@ -126,7 +125,7 @@ def test_providers_for_spain(built):
 def test_tampered_file_is_rejected(tmp_path, fixture_movies_path):
     movies = load_movies(fixture_movies_path)
     build_package(
-        movies, fixture_movies_path, tmp_path, HashingEmbedder(32), neighbors=3
+        movies, tmp_path, HashingEmbedder(32), neighbors=3
     )
     (tmp_path / "films.json").write_text("[]", encoding="utf-8")
 
@@ -139,7 +138,7 @@ def test_build_is_reproducible(tmp_path, fixture_movies_path):
     a, b = tmp_path / "a", tmp_path / "b"
     for out in (a, b):
         build_package(
-            movies, fixture_movies_path, out, HashingEmbedder(32),
+            movies, out, HashingEmbedder(32),
             neighbors=3, package_version="same",
         )
 

@@ -9,6 +9,9 @@
 #
 # Options (environment variables):
 #   SKIP_INGEST=1   reuse data/raw/tmdb_movie_details.jsonl, skip the TMDB download
+#   INGEST="movies series"  what to download. INGEST=series adds series to the films
+#                   already in data/raw/ without asking TMDB for films again
+#   SERIES_MIN_VOTES=10  the same as below, for series
 #   CATALOG_MIN_VOTES=30  votes a film needs on TMDB to be listed (lower = bigger catalogue)
 #   EMBEDDER=...    model for "films like X". Default: a free local model, no API key.
 #                   Also gemini (free key, slow daily quota) or gateway:... (paid)
@@ -46,12 +49,21 @@ if [ "${SKIP_INGEST:-0}" != "1" ]; then
     echo "TMDB_API_TOKEN is missing. Copy .env.example to .env and fill it in." >&2
     exit 1
   fi
-  echo "==> Downloading the candidate pool from TMDB"
-  python -m src.ingestion.build_candidate_pool
-  echo "==> Selecting the catalogue"
-  python -m src.ingestion.catalog_selector
-  echo "==> Downloading film details (resumes if interrupted; this is the slow step)"
-  python -m src.ingestion.tmdb_details_ingest
+  INGEST="${INGEST:-movies series}"
+  case " $INGEST " in *" movies "*)
+    echo "==> Downloading the candidate pool from TMDB"
+    python -m src.ingestion.build_candidate_pool
+    echo "==> Selecting the catalogue"
+    python -m src.ingestion.catalog_selector
+    echo "==> Downloading film details (resumes if interrupted; this is the slow step)"
+    python -m src.ingestion.tmdb_details_ingest
+    ;;
+  esac
+  case " $INGEST " in *" series "*)
+    echo "==> Downloading TV series (resumes if interrupted)"
+    python -m src.ingestion.series
+    ;;
+  esac
 fi
 
 case "$EMBEDDER" in
