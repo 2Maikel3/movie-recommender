@@ -31,6 +31,10 @@ SEARCH_FILES = (TERMS_FILE, POSTINGS_FILE, SEMANTIC_FILE)
 
 LANGUAGES = ("es", "en")
 
+# Kinds of title. A record without "media" is a film.
+MOVIE = "movie"
+SERIES = "tv"
+
 # Vectors are L2-normalised floats quantised as round(x * VECTOR_SCALE).
 VECTOR_SCALE = 127
 
@@ -45,8 +49,11 @@ REQUIRED_MANIFEST_KEYS = {
     "files": dict,
 }
 
+REQUIRED_SERIES_KEYS = {"seasons", "episodes", "ended", "last_year"}
+
 REQUIRED_FILM_KEYS = {
     "id",
+    "media",
     "title",
     "year",
     "genres",
@@ -110,7 +117,10 @@ def validate_manifest(manifest: dict) -> None:
 
 
 def validate_film(film: dict) -> None:
-    missing = REQUIRED_FILM_KEYS - film.keys()
+    required = REQUIRED_FILM_KEYS
+    if film.get("media") == SERIES:
+        required = required | REQUIRED_SERIES_KEYS
+    missing = required - film.keys()
     if missing:
         raise ContractError(
             f"film {film.get('id')} is missing {sorted(missing)}"

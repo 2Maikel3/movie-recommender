@@ -1,4 +1,4 @@
-import type { Lang } from "./package/types";
+import type { Lang, Media } from "./package/types";
 import type { Constraint } from "./search/understand";
 
 export const LANGS: Lang[] = ["es", "en"];
@@ -18,7 +18,20 @@ export function pickLang(acceptLanguage: string | null): Lang {
 const dictionary = {
   es: {
     tagline: "Dime qué te apetece ver.",
-    sub: "Describe una película, cita las que te gustan o mezcla varias. Entiendo lo que quieres decir, no solo las palabras.",
+    tabs: { all: "Todo", movie: "Películas", tv: "Series" },
+    seriesBadge: "Serie",
+    filmBadge: "Película",
+    seasons: "Temporadas",
+    seasonOptions: { one: "1", few: "2–4", many: "5 o más" },
+    season: ["temporada", "temporadas"],
+    episode: ["episodio", "episodios"],
+    ended: "Finalizada",
+    ongoing: "En emisión",
+    createdBy: "Creación",
+    directedBy: "Dirección",
+    castLabel: "Reparto",
+    similarSeries: "Series parecidas",
+    sub: "Describe una película o una serie, cita las que te gustan o mezcla varias. Entiendo lo que quieres decir, no solo las palabras.",
     placeholder: "Gladiator con samuráis…",
     search: "Buscar",
     tryThese: "Prueba con",
@@ -53,6 +66,7 @@ const dictionary = {
     minRating: "Nota mínima",
     platform: "Disponible en (España)",
     browseTitle: "Las mejores con estos filtros",
+    browseTabs: { all: "Las mejores películas y series", movie: "Las mejores películas", tv: "Las mejores series" },
     similar: "Películas parecidas",
     whereToWatch: "Dónde verla en España",
     notAvailable: "No hay datos de plataformas en España.",
@@ -71,7 +85,20 @@ const dictionary = {
   },
   en: {
     tagline: "Tell me what you feel like watching.",
-    sub: "Describe a film, name the ones you love, or mix several. I understand what you mean, not just the words.",
+    tabs: { all: "All", movie: "Films", tv: "Series" },
+    seriesBadge: "Series",
+    filmBadge: "Film",
+    seasons: "Seasons",
+    seasonOptions: { one: "1", few: "2–4", many: "5 or more" },
+    season: ["season", "seasons"],
+    episode: ["episode", "episodes"],
+    ended: "Ended",
+    ongoing: "Still running",
+    createdBy: "Created by",
+    directedBy: "Director",
+    castLabel: "Cast",
+    similarSeries: "Similar series",
+    sub: "Describe a film or a series, name the ones you love, or mix several. I understand what you mean, not just the words.",
     placeholder: "Gladiator but with samurai…",
     search: "Search",
     tryThese: "Try",
@@ -106,6 +133,7 @@ const dictionary = {
     minRating: "Minimum rating",
     platform: "Streaming in Spain",
     browseTitle: "Top films for these filters",
+    browseTabs: { all: "Top films and series", movie: "Top films", tv: "Top series" },
     similar: "Similar films",
     whereToWatch: "Where to watch in Spain",
     notAvailable: "No streaming data for Spain.",
@@ -150,6 +178,11 @@ const GENRES_ES: Record<string, string> = {
   Thriller: "Suspense",
   War: "Bélica",
   Western: "Western",
+  Politics: "Política",
+  Reality: "Reality",
+  Soap: "Telenovela",
+  News: "Noticias",
+  Talk: "Entrevistas",
 };
 
 /** TMDB genres come in English; the catalogue keeps them as filter keys. */
@@ -168,10 +201,11 @@ export function languageLabel(code: string, lang: Lang): string {
 
 /** One thing read from the query, in words: "Terror", "1990–1999", "sin Comedia". */
 export function constraintLabel(
-  { kind, value, not }: Pick<Constraint, "kind" | "value" | "not">,
+  { kind, value, not }: { kind: Constraint["kind"] | "media"; value: string; not?: boolean },
   lang: Lang,
 ): string {
   let label = value;
+  if (kind === "media") label = dictionary[lang].tabs[value as Media];
   if (kind === "genre") label = genreLabel(value, lang);
   if (kind === "language") label = languageLabel(value, lang);
   if (kind === "duration") label = `${value.replace(/([<>])/, "$1 ")} min`;

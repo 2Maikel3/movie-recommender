@@ -1,0 +1,74 @@
+{
+  "format_version": 1,
+  "package_version": "20261226-165950",
+  "created_at": "2026-12-26T16:59:50.140150+00:00",
+  "film_count": 14,
+  "media": {
+    "movie": 9,
+    "tv": 5
+  },
+  "languages": [
+    "es",
+    "en"
+  ],
+  "embedding": {
+    "model": "hashing-64",
+    "dimensions": 64,
+    "dtype": "int8",
+    "scale": 127
+  },
+  "neighbors": {
+    "k": 4,
+    "source": "tfidf",
+    "layout": "uint32[film_count*k] indices then float32[film_count*k] scores, little-endian"
+  },
+  "moods": {
+    "count": 24,
+    "scale": 255,
+    "layout": "uint8[film_count*count], row i = film i, column j = moods.json moods[j]"
+  },
+  "search": {
+    "terms": 239,
+    "postings": 340,
+    "semantic_terms": 46,
+    "dimensions": 13
+  },
+  "files": {
+    "films.json": {
+      "sha256": "62a9d52bbd6aa2fd188c74afb1aeb2f0760ee67940fec9764807cb1b898c4bc2",
+      "bytes": 8101
+    },
+    "vectors.i8.bin": {
+      "sha256": "19cb633ff66ccf849286287fc6046cbf77677cf4f8715295167cb3e00dc959eb",
+      "bytes": 896
+    },
+    "neighbors.bin": {
+      "sha256": "92ae377cfa3f4ad332a01facd3292e0395b36a42e96059db8a0d1ba26803fa1b",
+      "bytes": 448
+    },
+    "title_index.json": {
+      "sha256": "acd3d14ee06ddae9e5af5afb261918165da3f21dff08a93e5cf00762f073f626",
+      "bytes": 693
+    },
+    "moods.json": {
+      "sha256": "1fca723f990d4aec87be1ea18ce44a682a09e1811d9cbecf57a5044430687a6d",
+      "bytes": 4837
+    },
+    "moods.u8.bin": {
+      "sha256": "7c637345e56d133b67b3bd4b6646e2628ff0902d691a3307b0dfc08d7d2014b8",
+      "bytes": 336
+    },
+    "terms.txt": {
+      "sha256": "8f530ac0e6f3c8e4bfc0f6a9e9e1fae941db07c63cb84f495ac3590097944750",
+      "bytes": 1527
+    },
+    "postings.bin": {
+      "sha256": "a6903ba7b52cacad90d3c3ed094a5577d3884a3e71b3669a4807795087126cca",
+      "bytes": 2660
+    },
+    "semantic.bin": {
+      "sha256": "f8ff3731d508a63cd60bbea1717dca6fa5e3aa0cafdb83aa435ef06a383bec89",
+      "bytes": 964
+    }
+  }
+}

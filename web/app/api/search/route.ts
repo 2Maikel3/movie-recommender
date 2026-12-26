@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
       understood: result.understood,
       corrected: result.corrected,
       mentioned: result.mentioned.map((f) => f.id),
-      hits: result.hits.map((h) => ({ id: h.film.id, score: h.score })),
+      hits: result.hits.map((h) => ({ id: h.film.id, media: h.film.media, score: h.score })),
     },
     { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
   );

@@ -1,4 +1,5 @@
-import type { DataPackage, Film, TextIndex } from "@/lib/package/types";
+import type { DataPackage, Film, Media, TextIndex } from "@/lib/package/types";
+import { audience, hasSeries } from "./audience";
 import { buildCatalogue, type Catalogue } from "./catalogue";
 import { providerKey, STREAMING } from "./filters";
 import { documentFrequency, getTextIndex } from "./lexical";
@@ -30,6 +31,8 @@ export interface Understanding {
   best: boolean;
   /** The query as understood, when a typo was fixed. */
   corrected: string | null;
+  /** The query asked for one kind ("series de terror"). */
+  media: Media | null;
 }
 
 interface Token {
@@ -64,6 +67,8 @@ const GENRES: [string, string[]][] = [
   ["Fantasy", ["fantasia", "fantastic*", "fantasy"]],
   ["War", ["belic*", "de guerra", "war movie", "war film"]],
   ["Music", ["musical*", "de musica"]],
+  ["Reality", ["reality", "realities", "reality show", "telerrealidad"]],
+  ["Soap", ["telenovela*", "soap opera"]],
   ["History", ["historic*", "de epoca", "period drama"]],
   ["Family", ["en familia", "familiar", "familiares", "para ninos", "para toda la familia", "infantil*", "for kids", "for children", "con mis hijos", "con los ninos", "with my kids", "family movie", "family film", "for the family", "for the whole family"]],
 ];
@@ -84,6 +89,31 @@ const LANGUAGES: [string, string[]][] = [
   ["no", ["noruega", "noruegas", "noruego", "norwegian"]],
   ["tr", ["turca", "turcas", "turco", "turkish"]],
 ];
+
+/** Words that only series answer. "Serie" alone is also part of "asesino en serie". */
+const SERIES_PHRASES = ["series", "serie", "miniserie", "miniseries", "tv series", "tv show", "tv shows"];
+const MOVIE_PHRASES = ["peliculas", "pelicula", "pelis", "peli", "movies", "movie", "films", "film"];
+/** "asesino en serie", "asesinos en serie", "crimenes en serie". */
+const SERIAL = /^(en|de)$/;
+
+/** Which kind the query asks for, when it names just one of them. */
+function findMedia(tokens: Token[]): Media | null {
+  let series = false;
+  let movies = false;
+  tokens.forEach((token, i) => {
+    if (token.used) return;
+    const serial = token.text === "serie" && SERIAL.test(tokens[i - 1]?.text ?? "");
+    if (SERIES_PHRASES.includes(token.text) && !serial) {
+      series = true;
+      token.used = true;
+      // "tv show": the first word says nothing on its own.
+      if (tokens[i - 1]?.text === "tv") tokens[i - 1].used = true;
+    } else if (MOVIE_PHRASES.includes(token.text)) {
+      movies = true;
+    }
+  });
+  return series === movies ? null : series ? "tv" : "movie";
+}
 
 /** Films in Chinese are tagged zh or cn (Cantonese) by TMDB. */
 const SAME_LANGUAGE: Record<string, string[]> = { zh: ["zh", "cn"] };
@@ -152,6 +182,7 @@ function correct(pkg: DataPackage, catalogue: Catalogue, tokens: Token[]): boole
 
   for (const token of tokens) {
     const { text } = token;
+    if (SERIES_PHRASES.includes(text)) continue;
     if (text.length < 4 || /\d/.test(text) || isFiller(text)) continue;
     if (catalogue.words.has(text) || KNOWN.some((p) => matchesWord(p, text))) continue;
     const seen = documentFrequency(index, stem(text));
@@ -245,7 +276,12 @@ function isReference(tokens: Token[], start: number, end: number, seedEnds: Set<
   return false;
 }
 
-function findSeeds(pkg: DataPackage, tokens: Token[], catalogue: Catalogue): number[] {
+function findSeeds(
+  pkg: DataPackage,
+  tokens: Token[],
+  catalogue: Catalogue,
+  within: (row: number) => boolean,
+): number[] {
   const seeds: number[] = [];
   const ends = new Set<number>();
   // Left to right, so that "Dune y Blade Runner" accepts the second title after the first.
@@ -254,11 +290,11 @@ function findSeeds(pkg: DataPackage, tokens: Token[], catalogue: Catalogue): num
       const span = tokens.slice(start, start + size);
       const phrase = span.map((t) => t.text).join(" ");
       if (span.some((t) => t.used) || span.every((t) => isFiller(t.text))) continue;
-      const rows = catalogue.titles.get(phrase);
-      if (!rows) continue;
+      const rows = catalogue.titles.get(phrase)?.filter(within);
+      if (!rows?.length) continue;
       const named =
         start > 0 &&
-        pkg.films[rows[0]].votes >= MIN_NAMED_VOTES &&
+        audience(pkg.films[rows[0]]) >= MIN_NAMED_VOTES &&
         span.every((t) => t.capital || isFiller(t.text));
       if (!named && !isReference(tokens, start, start + size, ends)) continue;
       // "comedia tipo drama": a genre word is only a title when written as a name.
@@ -275,8 +311,8 @@ function findSeeds(pkg: DataPackage, tokens: Token[], catalogue: Catalogue): num
     if (!/^(y|e|and|or|o)$/.test(tokens[i].text) || !tokens[i + 1].used || tokens[i - 1].used) continue;
     for (let start = Math.max(0, i - MAX_TITLE_TOKENS); start < i; start++) {
       const span = tokens.slice(start, i);
-      const rows = catalogue.titles.get(span.map((t) => t.text).join(" "));
-      if (!rows || span.some((t) => t.used) || span.every((t) => isFiller(t.text))) continue;
+      const rows = catalogue.titles.get(span.map((t) => t.text).join(" "))?.filter(within);
+      if (!rows?.length || span.some((t) => t.used) || span.every((t) => isFiller(t.text))) continue;
       seeds.unshift(rows[0]);
       for (const t of span) t.used = true;
       break;
@@ -322,8 +358,8 @@ function findPeople(
   const found: Constraint[] = [];
   const add = (key: string, name: string, span: Token[]) => {
     for (const t of span) t.used = true;
-    const rows = catalogue.people.get(key)!.rows;
-    found.push({ kind: "person", value: name, test: (film) => rows.has(film.id) });
+    const theirs = catalogue.people.get(key)!.films;
+    found.push({ kind: "person", value: name, test: (film) => theirs.has(film) });
   };
 
   for (let start = 0; start < tokens.length; start++) {
@@ -419,7 +455,8 @@ function findDuration(tokens: Token[]): Constraint | null {
   const make = (value: string, test: (minutes: number) => boolean): Constraint => ({
     kind: "duration",
     value,
-    test: (film) => !!film.runtime && test(film.runtime),
+    // The runtime of a series is that of one episode.
+    test: (film) => film.media !== "tv" && !!film.runtime && test(film.runtime),
   });
 
   for (const phrase of ["menos de", "under", "less than", "maximo"]) {
@@ -447,8 +484,11 @@ function findDuration(tokens: Token[]): Constraint | null {
   return null;
 }
 
-/** Reads a query with rules and lookups only: no model, no network. */
-export function understand(pkg: DataPackage, query: string): Understanding {
+/**
+ * Reads a query with rules and lookups only: no model, no network. `tab` is the kind the
+ * user chose to search, if any.
+ */
+export function understand(pkg: DataPackage, query: string, tab: Media | null = null): Understanding {
   const catalogue = getCatalogue(pkg);
   const index = getTextIndex(pkg);
   const tokens = tokensOf(query);
@@ -461,6 +501,7 @@ export function understand(pkg: DataPackage, query: string): Understanding {
     avoid: [],
     best: false,
     corrected: null,
+    media: null,
   };
   if (tokens.length === 0) return none;
 
@@ -468,9 +509,12 @@ export function understand(pkg: DataPackage, query: string): Understanding {
   const joined = tokens.map((t) => t.text).join(" ");
   const corrected = fixed ? joined : null;
 
+  // Only worth reading when there are series to tell apart from films.
+  const asked = hasSeries(pkg) ? findMedia(tokens.map((t) => ({ ...t }))) : null;
+
   // "la pelicula Matrix" is a title as well; "terror" alone is a genre, not the film.
   const trimmed = tokens.map((t) => t.text);
-  while (trimmed.length > 1 && /^(pelicula|peliculas|peli|movie|film|ver)$/.test(trimmed[0])) trimmed.shift();
+  while (trimmed.length > 1 && /^(pelicula|peliculas|peli|movie|film|serie|series|miniserie|ver)$/.test(trimmed[0])) trimmed.shift();
   const exact = catalogue.titles.get(joined) ?? catalogue.titles.get(trimmed.join(" ")) ?? [];
   const isGenre = [...GENRES, ...LANGUAGES].some(([, phrases]) =>
     phrases.some((phrase) => {
@@ -478,7 +522,18 @@ export function understand(pkg: DataPackage, query: string): Understanding {
       return range !== null && tokens.every((t, i) => (i >= range[0] && i < range[1]) || isFiller(t.text));
     }),
   );
-  if (exact.length > 0 && !isGenre) return { ...none, exact, corrected };
+  if (exact.length > 0 && !isGenre) return { ...none, exact, corrected, media: asked };
+
+  // "como la serie Dark": the word names the kind of the reference, not of the results.
+  const referenced = new Set<number>();
+  tokens.forEach((t, i) => {
+    if (i > 0 && /^(la|the)$/.test(tokens[i - 1].text) && SERIES_PHRASES.includes(t.text)) referenced.add(i);
+  });
+  for (const i of referenced) tokens[i].used = true;
+  const media = hasSeries(pkg) ? findMedia(tokens) : null;
+  for (const i of referenced) tokens[i].used = false;
+  const wanted = tab ?? media;
+  const kindOf = (kind: Media | null) => (row: number) => !kind || pkg.films[row].media === kind;
 
   const best = tokens.some((t) => BEST.has(t.text));
   for (const phrase of CONTEXT) {
@@ -486,7 +541,16 @@ export function understand(pkg: DataPackage, query: string): Understanding {
     if (range) consume(tokens, range);
   }
   const constraints: Constraint[] = findPeople(tokens, catalogue, pkg.films, null);
-  const seeds = findSeeds(pkg, tokens, catalogue);
+  // A reference can be of the other kind: "series como Alien".
+  const seeds = findSeeds(pkg, tokens, catalogue, kindOf(null));
+  // Between a film and a series with the same title, prefer the kind being looked for.
+  for (let n = 0; n < seeds.length; n++) {
+    const film = pkg.films[seeds[n]];
+    if (!wanted || film.media === wanted) continue;
+    const titles = [...new Set(Object.values(film.title).map(normalise))];
+    const same = titles.flatMap((title) => catalogue.titles.get(title) ?? []).find(kindOf(wanted));
+    if (same !== undefined && audience(pkg.films[same]) >= audience(film) / 10) seeds[n] = same;
+  }
 
   for (const [name, phrases] of PROVIDERS) {
     const range = phrases.map((p) => findPhrase(tokens, p)).find((r) => r !== null);
@@ -550,5 +614,6 @@ export function understand(pkg: DataPackage, query: string): Understanding {
     avoid,
     best,
     corrected,
+    media,
   };
 }

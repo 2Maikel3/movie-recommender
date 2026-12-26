@@ -37,6 +37,7 @@ class ContentBasedRecommender:
     def __init__(
         self,
         details_path: Path = DETAILS_PATH,
+        movies: list[dict] | None = None,
     ):
 
         self.details_path = details_path
@@ -53,7 +54,11 @@ class ContentBasedRecommender:
 
         self.matrix = None
 
-        self._load_movies()
+        if movies is None:
+            self._load_movies()
+        else:
+            self.movies = list(movies)
+        self._index_ids()
         self._build_model()
 
     # ========================================================
@@ -100,6 +105,8 @@ class ContentBasedRecommender:
                     )
 
                 self.movies.append(movie)
+
+    def _index_ids(self) -> None:
 
         self.movie_ids = [
             movie["id"]
@@ -187,7 +194,7 @@ class ContentBasedRecommender:
         return [
             person["name"]
             for person in crew
-            if person.get("job") == "Director"
+            if person.get("job") in ("Director", "Creator")
             and person.get("name")
         ]
 

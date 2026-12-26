@@ -1,5 +1,8 @@
 export type Lang = "es" | "en";
 
+/** A film or a TV series. */
+export type Media = "movie" | "tv";
+
 export interface Provider {
   id: number;
   name: string;
@@ -7,8 +10,10 @@ export interface Provider {
   logo: string | null;
 }
 
+/** A film or a series: `media` tells which. TMDB ids are only unique within each kind. */
 export interface Film {
   id: number;
+  media: Media;
   title: Record<Lang | "original", string>;
   overview: Record<Lang, string>;
   year: number | null;
@@ -18,18 +23,28 @@ export interface Film {
   popularity: number;
   quality: number;
   poster: string | null;
+  /** Minutes of a film, or of one episode. */
   runtime: number | null;
   language: string | null;
+  /** Creators, for a series. */
   directors: string[];
   cast: string[];
   providers_es: Provider[];
+  /** Only series have these. */
+  seasons?: number | null;
+  episodes?: number | null;
+  ended?: boolean;
+  last_year?: number | null;
 }
 
 export interface Manifest {
   format_version: number;
   package_version: string;
   created_at: string;
+  /** Films plus series. */
   film_count: number;
+  /** How many of each kind. Missing in packages that only have films. */
+  media?: Partial<Record<Media, number>>;
   languages: string[];
   embedding: { model: string; dimensions: number; dtype: string; scale: number };
   neighbors: { k: number; source: string };

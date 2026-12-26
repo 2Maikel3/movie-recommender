@@ -1,6 +1,6 @@
 # Movie Recommender
 
-Recomendador de películas con dos formas de buscar: por películas que te gustan
+Recomendador de películas y series con dos formas de buscar: por películas que te gustan
 ("parecidas a *Interstellar*") y por lenguaje natural ("parecida a *Dune* con
 ambientación de *Blade Runner*").
 
@@ -92,6 +92,12 @@ conocida y bien valorada que es la película. En consultas cortas ("far west", "
 `topic.ts` toma las películas que mejor encajan como ejemplos del tema, sube las que se parecen
 a ellas y las de su mismo género. Si la consulta es una sola palabra, las
 películas que nunca la usan (ni otra de su familia) bajan puestos. No hay listas de sinónimos por tema.
+
+La web tiene tres pestañas (todo, películas, series). Las series reciben menos votos en TMDB, así que
+`web/lib/search/audience.ts` las pone en la escala de las películas antes de ordenar.
+El espacio de significado del índice se aprende solo con las películas y las series se proyectan en
+él, así que añadir series apenas cambia cómo se encuentran las películas. Las pruebas de relevancia
+se miden en la pestaña de películas.
 
 La calidad se mide con `web/tests/relevance/cases.json` (consultas reales y lo que deberían
 encontrar) y `topics.json` (103 temas con películas conocidas de cada uno; los `topic-new` no se

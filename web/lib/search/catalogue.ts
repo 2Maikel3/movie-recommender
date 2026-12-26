@@ -1,4 +1,5 @@
-import type { DataPackage } from "@/lib/package/types";
+import type { DataPackage, Film } from "@/lib/package/types";
+import { audience } from "./audience";
 import { isFiller, normalise, stem } from "./text";
 
 /** Lookups over titles and names, built once per server instance. */
@@ -8,7 +9,7 @@ export interface Catalogue {
   /** Stems of all the titles of each film. */
   titleStems: Set<string>[];
   /** Normalised full name to the person and their films. */
-  people: Map<string, { name: string; rows: Set<number>; votes: number }>;
+  people: Map<string, { name: string; films: Set<Film>; votes: number }>;
   /** Surname to the full-name key of the best known person who has it. */
   surnames: Map<string, string>;
   /** Every word of a title or name, with the votes of its best known film. */
@@ -30,7 +31,7 @@ export function buildCatalogue(pkg: DataPackage): Catalogue {
   };
 
   for (const { t, i } of pkg.titleIndex) {
-    learn(t, pkg.films[i].votes);
+    learn(t, audience(pkg.films[i]));
     for (const word of t.split(" ")) if (!isFiller(word)) titleStems[i].add(stem(word));
     if (t.length < MIN_TITLE_CHARS) continue;
     const rows = titles.get(t);
@@ -38,7 +39,7 @@ export function buildCatalogue(pkg: DataPackage): Catalogue {
     else titles.set(t, [i]);
   }
   for (const rows of titles.values()) {
-    if (rows.length > 1) rows.sort((a, b) => pkg.films[b].votes - pkg.films[a].votes);
+    if (rows.length > 1) rows.sort((a, b) => audience(pkg.films[b]) - audience(pkg.films[a]));
   }
 
   const people: Catalogue["people"] = new Map();
@@ -46,11 +47,11 @@ export function buildCatalogue(pkg: DataPackage): Catalogue {
     for (const name of new Set([...film.directors, ...film.cast])) {
       const key = normalise(name);
       if (!key) continue;
-      const person = people.get(key) ?? { name, rows: new Set<number>(), votes: 0 };
-      person.rows.add(film.id);
-      person.votes += film.votes;
+      const person = people.get(key) ?? { name, films: new Set<Film>(), votes: 0 };
+      person.films.add(film);
+      person.votes += audience(film);
       people.set(key, person);
-      learn(key, film.votes);
+      learn(key, audience(film));
     }
   }
 

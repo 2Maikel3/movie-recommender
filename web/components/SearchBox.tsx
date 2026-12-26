@@ -6,10 +6,13 @@ import type { Lang } from "@/lib/package/types";
 export function SearchBox({
   lang,
   query = "",
+  media,
   children,
 }: {
   lang: Lang;
   query?: string;
+  /** The chosen tab, kept when searching again. */
+  media?: string;
   children?: ReactNode;
 }) {
   const dict = t(lang);
@@ -35,6 +38,7 @@ export function SearchBox({
           {dict.search}
         </button>
       </div>
+      {media ? <input type="hidden" name="media" value={media} /> : null}
       {children}
     </form>
   );

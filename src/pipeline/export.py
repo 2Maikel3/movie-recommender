@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,8 +18,10 @@ from src.pipeline.contract import (
     MANIFEST_FILE,
     MOOD_SCORES_FILE,
     MOODS_FILE,
+    MOVIE,
     NEIGHBORS_FILE,
     SEARCH_FILES,
+    SERIES,
     TITLE_INDEX_FILE,
     VECTOR_SCALE,
     VECTORS_FILE,
@@ -28,12 +31,15 @@ from src.pipeline.contract import (
 from src.pipeline.embedders import Embedder
 from src.pipeline.films import (
     build_film,
+    clean,
     embedding_text,
     normalise_title,
     rating_parameters,
 )
 from src.pipeline.moods import MOOD_SCALE, mood_scores, mood_vocabulary
+from src.pipeline.series import media_of
 from src.pipeline.textindex import build_text_index, write_text_index
+from src.ranking.quality_score import RatingParameters
 from src.recommendation.content_based import ContentBasedRecommender
 
 DEFAULT_NEIGHBORS = 24
@@ -47,14 +53,11 @@ def quantise(vectors: np.ndarray) -> np.ndarray:
 
 
 def tfidf_neighbors(
-    movies_path: Path, order: list[int], k: int
+    movies: list[dict], k: int
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Top-k TF-IDF neighbours per film, as indices into ``order``."""
+    """Top-k TF-IDF neighbours of each title among the others of ``movies``."""
 
-    model = ContentBasedRecommender(details_path=movies_path)
-    position = {tmdb_id: i for i, tmdb_id in enumerate(model.movie_ids)}
-    rows = [position[tmdb_id] for tmdb_id in order]
-    matrix = model.matrix[rows]
+    matrix = ContentBasedRecommender(movies=movies).matrix
     count = matrix.shape[0]
     k = min(k, count - 1)
 
@@ -73,14 +76,48 @@ def tfidf_neighbors(
     return indices, scores
 
 
+def neighbors_by_media(movies: list[dict], k: int) -> tuple[np.ndarray, np.ndarray]:
+    """Films next to films and series next to series, as indices into ``movies``."""
+
+    media = np.array([media_of(movie) for movie in movies])
+    groups = [np.flatnonzero(media == kind) for kind in dict.fromkeys(media)]
+    k = min(k, *(len(rows) - 1 for rows in groups))
+    if k < 1:
+        raise ValueError("at least two titles of each kind are needed")
+
+    indices = np.zeros((len(movies), k), dtype=np.uint32)
+    scores = np.zeros((len(movies), k), dtype=np.float32)
+    for rows in groups:
+        near, score = tfidf_neighbors([movies[row] for row in rows], k)
+        indices[rows] = rows[near]
+        scores[rows] = score
+    return indices, scores
+
+
+def rating_parameters_by_media(movies: list[dict]) -> dict[str, RatingParameters]:
+    """Series get fewer votes and higher ratings, so each kind has its own scale."""
+
+    groups: dict[str, list[dict]] = {}
+    for movie in movies:
+        groups.setdefault(media_of(movie), []).append(movie)
+    return {kind: rating_parameters(group) for kind, group in groups.items()}
+
+
 def is_publishable(movie: dict) -> bool:
     """Leave out adult titles and records nobody could recognise or judge."""
 
     if movie.get("adult") or not movie.get("poster_path"):
         return False
+    if media_of(movie) == SERIES and not has_overview(movie):
+        return False
     known = (movie.get("vote_count") or 0) >= MIN_VOTES
     # Upcoming films have no votes yet but do have an audience.
     return known or (movie.get("popularity") or 0) >= MIN_POPULARITY
+
+
+def has_overview(movie: dict) -> bool:
+    texts = [movie, *(t.get("data") or {} for t in movie.get("translations", []))]
+    return any(clean(text.get("overview")) for text in texts)
 
 
 def sha256(path: Path) -> str:
@@ -116,12 +153,13 @@ def add_search_index(movies: list[dict], package_dir: Path) -> dict:
     manifest_path = package_dir / MANIFEST_FILE
     manifest = json.loads(manifest_path.read_text("utf-8"))
     films = json.loads((package_dir / FILMS_FILE).read_text("utf-8"))
-    by_id = {movie["id"]: movie for movie in movies}
-    missing = [film["id"] for film in films if film["id"] not in by_id]
+    by_key = {(media_of(movie), movie["id"]): movie for movie in movies}
+    keys = [(film.get("media", MOVIE), film["id"]) for film in films]
+    missing = [key for key in keys if key not in by_key]
     if missing:
         raise ValueError(f"{len(missing)} films of the package are not in the input")
 
-    ordered = [by_id[film["id"]] for film in films]
+    ordered = [by_key[key] for key in keys]
     index = build_text_index(ordered)
     manifest["search"] = write_text_index(index, package_dir)
     written = list(SEARCH_FILES)
@@ -142,7 +180,6 @@ def add_search_index(movies: list[dict], package_dir: Path) -> dict:
 
 def build_package(
     movies: list[dict],
-    movies_path: Path,
     output_dir: Path,
     embedder: Embedder,
     neighbors: int = DEFAULT_NEIGHBORS,
@@ -156,13 +193,11 @@ def build_package(
         raise ValueError("at least two movies are needed")
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    parameters = rating_parameters(movies)
-    films = [build_film(movie, parameters) for movie in movies]
+    parameters = rating_parameters_by_media(movies)
+    films = [build_film(movie, parameters[media_of(movie)]) for movie in movies]
 
     for film in films:
         validate_film(film)
-
-    order = [film["id"] for film in films]
 
     vectors = embedder.embed([embedding_text(movie) for movie in movies])
     if vectors.shape != (len(movies), embedder.dimensions):
@@ -170,9 +205,7 @@ def build_package(
 
     moods = mood_scores(movies, vectors, embedder)
 
-    neighbor_indices, neighbor_scores = tfidf_neighbors(
-        movies_path, order, neighbors
-    )
+    neighbor_indices, neighbor_scores = neighbors_by_media(movies, neighbors)
 
     title_index = sorted(
         {
@@ -225,6 +258,7 @@ def build_package(
         or created.strftime("%Y%m%d-%H%M%S"),
         "created_at": created.isoformat(),
         "film_count": len(films),
+        "media": dict(Counter(film["media"] for film in films)),
         "languages": list(LANGUAGES),
         "embedding": {
             "model": embedder.name,

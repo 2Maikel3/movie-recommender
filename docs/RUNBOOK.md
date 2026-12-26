@@ -26,6 +26,19 @@ interrumpir y relanzar: continúa donde lo dejó y no repite las películas que 
   `python -m src.pipeline.build --index-only --output web/data/package`
 - Para refrescar los datos de las películas ya descargadas, borra `data/raw/` antes.
 
+### Series
+
+`./scripts/build_data.sh` descarga películas y series. Para añadir las series a las películas ya
+descargadas, sin volver a pedir las películas:
+
+```bash
+./scripts/series.sh                                 # escribe data/package-series/
+INGEST=series ./scripts/build_data.sh               # lo mismo, sobre data/package/
+```
+
+Se descargan las series con al menos 10 votos (5 si son en español) y los estrenos populares,
+hasta 12.000, sin noticiarios ni programas de entrevistas. `SERIES_MIN_VOTES` cambia el umbral.
+
 ## 2. Probar la web con los datos reales
 
 ```bash

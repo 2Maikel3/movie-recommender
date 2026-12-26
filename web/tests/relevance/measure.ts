@@ -1,5 +1,6 @@
 import type { DataPackage, Film } from "@/lib/package/types";
 import { search } from "@/lib/search/engine";
+import { EMPTY_FILTERS } from "@/lib/search/filters";
 import cases from "./cases.json";
 import topics from "./topics.json";
 
@@ -26,16 +27,19 @@ export type Embed = (text: string) => Promise<Float32Array | null>;
 
 const noEmbedding: Embed = async () => null;
 
+// The benchmarks list films, so they run on the films tab: series are not wrong answers.
+const FILMS = { ...EMPTY_FILTERS, media: "movie" as const };
+
 /** Score 0..1 per kind of query, and the queries that did not do well. */
 export async function measure(pkg: DataPackage, embed: Embed = noEmbedding) {
   const byKind: Record<string, number[]> = {};
   const failures: string[] = [];
   for (const test of cases as Case[]) {
-    const { hits } = await search(pkg, test.query, { limit: test.top, embed });
+    const { hits } = await search(pkg, test.query, { limit: test.top, embed, filters: FILMS });
     const films = hits.map((h) => h.film);
     const score = test.all
       ? films.filter((f) => meets(f, test.all!)).length / Math.max(1, films.length)
-      : Number(films.some((f) => test.any!.includes(f.id)));
+      : Number(films.some((f) => f.media === "movie" && test.any!.includes(f.id)));
     (byKind[test.kind] ??= []).push(score);
     if (score < 1) {
       const got = films.slice(0, 6).map((f) => `${f.title.en} (${f.year})`);
@@ -64,8 +68,8 @@ interface TopicResult {
 export async function measureTopics(pkg: DataPackage, embed: Embed = noEmbedding) {
   const results: TopicResult[] = [];
   for (const { kind, query, films } of topics) {
-    const { hits } = await search(pkg, query, { limit: 10, embed });
-    const found = hits.map((hit) => films.includes(hit.film.id));
+    const { hits } = await search(pkg, query, { limit: 10, embed, filters: FILMS });
+    const found = hits.map((hit) => hit.film.media === "movie" && films.includes(hit.film.id));
     results.push({
       kind,
       query,

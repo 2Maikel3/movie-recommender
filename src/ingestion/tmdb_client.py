@@ -181,3 +181,41 @@ class TMDBClient:
                 )
             },
         )
+    def discover_series(
+        self,
+        page: int = 1,
+        sort_by: str = "popularity.desc",
+        vote_count_gte: int | None = None,
+        first_air_date_gte: str | None = None,
+        first_air_date_lte: str | None = None,
+        original_language: str | None = None,
+    ) -> dict:
+        """Discover TV series. Same meaning as in ``discover_movies``."""
+
+        optional = {
+            "vote_count.gte": vote_count_gte,
+            "first_air_date.gte": first_air_date_gte,
+            "first_air_date.lte": first_air_date_lte,
+            "with_original_language": original_language,
+        }
+        return self._get(
+            "/discover/tv",
+            params={
+                "page": page,
+                "sort_by": sort_by,
+                "include_adult": "false",
+                **{k: v for k, v in optional.items() if v is not None},
+            },
+        )
+
+    def get_series_details(self, series_id: int) -> dict:
+        """Get detailed information for a TV series."""
+
+        return self._get(
+            f"/tv/{series_id}",
+            params={
+                "append_to_response": (
+                    "aggregate_credits,keywords,translations,watch/providers"
+                )
+            },
+        )

@@ -26,6 +26,7 @@ from src.pipeline.contract import (
     LANGUAGES,
     POSTINGS_FILE,
     SEMANTIC_FILE,
+    SERIES,
     TERMS_FILE,
     VECTOR_SCALE,
 )
@@ -136,19 +137,22 @@ def _unit(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _semantic(
-    documents: list[list[str]], dimensions: int
+    documents: list[list[str]], fitted: list[list[str]], dimensions: int
 ) -> tuple[list[str], np.ndarray, np.ndarray]:
-    """Term matrix (already multiplied by idf) and film matrix in the latent space."""
+    """Term matrix (already multiplied by idf) and film matrix in the latent space.
+
+    The space is learnt from ``fitted`` and every document is projected into it.
+    """
 
     vectorizer = TfidfVectorizer(
         analyzer=lambda document: document,
-        min_df=min(MIN_SEMANTIC_DF, len(documents)),
+        min_df=min(MIN_SEMANTIC_DF, len(fitted)),
         sublinear_tf=True,
     )
-    matrix = vectorizer.fit_transform(documents)
+    matrix = vectorizer.fit_transform(fitted)
     size = min(dimensions, min(matrix.shape) - 1)
     _, _, components = randomized_svd(matrix, size, random_state=0)
-    films = matrix @ components.T
+    films = vectorizer.transform(documents) @ components.T
     return (
         list(vectorizer.get_feature_names_out()),
         components.T * vectorizer.idf_[:, None],
@@ -182,7 +186,12 @@ def build_text_index(movies: list[dict], dimensions: int = DIMENSIONS) -> TextIn
         f["title"] + f["plot"] + f["keywords"] * 2 + f["genres"]
         for f in fields
     ]
-    semantic_names, term_matrix, film_matrix = _semantic(documents, dimensions)
+    # Films alone define the space of meaning, so adding series does not change how
+    # films are found. Series are placed in it like any other text.
+    films_only = [d for d, movie in zip(documents, movies) if movie.get("media") != SERIES]
+    semantic_names, term_matrix, film_matrix = _semantic(
+        documents, films_only or documents, dimensions
+    )
     semantic_row = {term: row for row, term in enumerate(semantic_names)}
 
     vocabulary = sorted(
