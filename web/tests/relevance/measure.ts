@@ -35,7 +35,7 @@ export async function measure(pkg: DataPackage, embed: Embed = noEmbedding) {
     const films = hits.map((h) => h.film);
     const score = test.all
       ? films.filter((f) => meets(f, test.all!)).length / Math.max(1, films.length)
-      : Number(films.some((f) => test.any!.includes(f.id)));
+      : Number(films.some((f) => f.media === "movie" && test.any!.includes(f.id)));
     (byKind[test.kind] ??= []).push(score);
     if (score < 1) {
       const got = films.slice(0, 6).map((f) => `${f.title.en} (${f.year})`);
@@ -65,7 +65,7 @@ export async function measureTopics(pkg: DataPackage, embed: Embed = noEmbedding
   const results: TopicResult[] = [];
   for (const { kind, query, films } of topics) {
     const { hits } = await search(pkg, query, { limit: 10, embed });
-    const found = hits.map((hit) => films.includes(hit.film.id));
+    const found = hits.map((hit) => hit.film.media === "movie" && films.includes(hit.film.id));
     results.push({
       kind,
       query,

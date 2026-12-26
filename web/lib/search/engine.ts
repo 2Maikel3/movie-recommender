@@ -1,4 +1,5 @@
-import type { DataPackage, Film, TextIndex } from "@/lib/package/types";
+import type { DataPackage, Film, Media, TextIndex } from "@/lib/package/types";
+import { audience, filmPrior, isMedia } from "./audience";
 import { embedQuery } from "./embed";
 import { EMPTY_FILTERS, filterPredicate, hasFilters, type Filters } from "./filters";
 import { documentFrequency, getTextIndex, lexicalScores, rowsWith, semanticQuery } from "./lexical";
@@ -46,7 +47,7 @@ export interface SearchResponse {
   /** True when the query asked to match how a mentioned film feels. */
   feeling: boolean;
   /** What was read from the words of the query: genre, decade, language, people… */
-  understood: Pick<Constraint, "kind" | "value" | "not">[];
+  understood: (Pick<Constraint, "kind" | "value" | "not"> | { kind: "media"; value: Media; not?: boolean })[];
   /** The query that was really searched, when a typo was fixed. */
   corrected: string | null;
 }
@@ -94,14 +95,6 @@ const SUBJECT_MOODS = new Set(
   "venganza revenge amor misterio mystery soledad loneliness locura noir neon gore nostalgia superacion".split(" "),
 );
 
-/** 0..1: known by many people and well rated. */
-export function filmPrior(film: Film): number {
-  // Squared: in a large catalogue obscure films would otherwise crowd out known ones.
-  const known = Math.min(Math.log10(film.votes + 1) / 4.3, 1) ** 2;
-  const rated = Math.min(Math.max((film.quality - 5) / 3.5, 0), 1);
-  return 0.6 * known + 0.4 * rated;
-}
-
 /** How close every film is to the reference films, 0..1. */
 function seedSimilarity(pkg: DataPackage, seeds: number[]): Float32Array {
   const skip = new Set(seeds);
@@ -147,10 +140,11 @@ export async function search(
     understood: [],
     corrected: null,
   };
-  if (!text && !hasFilters(filters)) return empty;
+  if (!text && !hasFilters(filters) && !filters.media) return empty;
 
   const moodIndex = getMoodIndex(pkg);
-  const keep = filterPredicate(pkg, filters);
+  const tab = isMedia(filters.media) ? filters.media : null;
+  let keep = filterPredicate(pkg, filters);
   const total = pkg.films.length;
   const filterMoods = moodIndex
     ? filters.moods.map((id) => moodIndex.ids.indexOf(id)).filter((m) => m >= 0)
@@ -158,13 +152,25 @@ export async function search(
 
   if (!text) return browse(pkg, keep, moodIndex, filterMoods, limit);
 
-  const read = understand(pkg, text);
+  const read = understand(pkg, text, tab);
+  // "series de terror" typed under "All" asks for series; a chosen tab always wins.
+  const media = tab ?? read.media;
+  if (media && !tab) keep = filterPredicate(pkg, { ...filters, media });
   const titleRow = read.exact[0] ?? -1;
   if (titleRow >= 0 && isTopic(pkg, read.corrected ?? text, titleRow)) {
     // "superheroes" is the title of a little-known romance: search the topic instead.
     read.exact = [];
     read.content = contentTokens(read.corrected ?? text);
     read.rest = read.content;
+  }
+  if (read.exact.length > 0 && media) {
+    const within = read.exact.filter((row) => pkg.films[row].media === media);
+    if (within.length === 0) {
+      // A film title typed under "Series": look for series like that film.
+      if (audience(pkg.films[titleRow]) >= MIN_TITLE_VOTES) read.seeds = [titleRow];
+      else read.rest = read.content = contentTokens(read.corrected ?? text);
+    }
+    read.exact = within;
   }
   if (read.exact.length > 0) {
     return { ...lookup(pkg, read.exact, keep, limit), corrected: read.corrected };
@@ -225,7 +231,11 @@ export async function search(
 
     if (index.semantic && seeds.length === 0 && stems.length <= MAX_TOPIC_STEMS) {
       // The films that match best show what the topic is, whatever words name it.
-      const top = topMatches(relevance, (i) => filmPrior(pkg.films[i]));
+      const top = topMatches(
+        relevance,
+        (i) => filmPrior(pkg.films[i]),
+        (i) => !media || pkg.films[i].media === media,
+      );
       const genres = impliedGenres(pkg, top);
       const base = weights;
       for (const { rows, share } of genres) add(rows, IMPLIED_GENRE_WEIGHT * share * base);
@@ -289,14 +299,17 @@ export async function search(
     mode,
     moods: shownMoods.map((m) => moodIndex!.ids[m]),
     feeling,
-    understood: constraints.map(({ kind, value, not }) => ({ kind, value, ...(not ? { not } : {}) })),
+    understood: [
+      ...constraints.map(({ kind, value, not }) => ({ kind, value, ...(not ? { not } : {}) })),
+      ...(media && !tab ? [{ kind: "media" as const, value: media }] : []),
+    ],
     corrected: read.corrected,
   };
 }
 
 /** True when a title is a common word or two and its film is little known. */
 function isTopic(pkg: DataPackage, title: string, row: number): boolean {
-  if (pkg.films[row].votes >= MIN_TITLE_VOTES) return false;
+  if (audience(pkg.films[row]) >= MIN_TITLE_VOTES) return false;
   const words = contentTokens(title);
   const index = getTextIndex(pkg);
   return (
@@ -386,8 +399,9 @@ export function similarTo(
   pkg: DataPackage,
   filmId: number,
   limit = 12,
+  media: Media = "movie",
 ): { film: Film; score: number }[] {
-  const row = pkg.films.findIndex((f) => f.id === filmId);
+  const row = pkg.films.findIndex((f) => f.id === filmId && f.media === media);
   if (row < 0) return [];
 
   const k = pkg.manifest.neighbors.k;
@@ -401,6 +415,6 @@ export function similarTo(
   return result;
 }
 
-export function findFilm(pkg: DataPackage, filmId: number): Film | undefined {
-  return pkg.films.find((film) => film.id === filmId);
+export function findFilm(pkg: DataPackage, filmId: number, media: Media = "movie"): Film | undefined {
+  return pkg.films.find((film) => film.id === filmId && film.media === media);
 }

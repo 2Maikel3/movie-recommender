@@ -60,12 +60,16 @@ export function FilterPanel({
   options: FilterOptions;
 }) {
   const dict = t(lang);
+  const cleared = new URLSearchParams();
+  if (query) cleared.set("q", query);
+  if (filters.media) cleared.set("media", filters.media);
   const active = [
     filters.genres.length,
     filters.moods.length,
     filters.providers.length,
     filters.yearFrom !== undefined || filters.yearTo !== undefined ? 1 : 0,
     filters.duration ? 1 : 0,
+    filters.seasons ? 1 : 0,
     filters.language ? 1 : 0,
     filters.minRating !== undefined ? 1 : 0,
   ].reduce((a, b) => a + b, 0);
@@ -159,6 +163,19 @@ export function FilterPanel({
               ))}
             </select>
           </label>
+          {filters.media === "tv" ? (
+            <label className="grid gap-1 text-xs text-muted">
+              {dict.seasons}
+              <select name="seas" defaultValue={filters.seasons ?? ""} className={selectClass}>
+                <option value="">{dict.any}</option>
+                {(["one", "few", "many"] as const).map((s) => (
+                  <option key={s} value={s}>
+                    {dict.seasonOptions[s]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
           <label className="grid gap-1 text-xs text-muted">
             {dict.duration}
             <select name="dur" defaultValue={filters.duration ?? ""} className={selectClass}>
@@ -170,6 +187,7 @@ export function FilterPanel({
               ))}
             </select>
           </label>
+          )}
           <label className="grid gap-1 text-xs text-muted">
             {dict.originalLanguage}
             <select name="ol" defaultValue={filters.language ?? ""} className={selectClass}>
@@ -196,7 +214,7 @@ export function FilterPanel({
 
         <div className="flex items-center justify-end gap-4">
           <Link
-            href={query ? `/${lang}/search?q=${encodeURIComponent(query)}` : `/${lang}/search`}
+            href={`/${lang}/search?${cleared}`}
             className="text-sm text-muted hover:text-accent"
           >
             {dict.clear}

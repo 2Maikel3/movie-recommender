@@ -7,7 +7,7 @@ import "../globals.css";
 
 export const metadata: Metadata = {
   title: "Movie Finder",
-  description: "Natural-language film discovery.",
+  description: "Natural-language discovery of films and series.",
 };
 
 export function generateStaticParams() {

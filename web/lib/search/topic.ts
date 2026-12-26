@@ -42,10 +42,14 @@ export function meaningScores(index: TextIndex, stems: string[]): Float32Array |
 }
 
 /** The films that match best so far, leaning towards known ones. */
-export function topMatches(relevance: Float32Array, prior: (row: number) => number): Example[] {
+export function topMatches(
+  relevance: Float32Array,
+  prior: (row: number) => number,
+  allowed: (row: number) => boolean = () => true,
+): Example[] {
   const examples: Example[] = [];
   relevance.forEach((value, row) => {
-    if (value <= 0) return;
+    if (value <= 0 || !allowed(row)) return;
     examples.push({ row, score: value * (1 - EXAMPLE_PRIOR_WEIGHT + EXAMPLE_PRIOR_WEIGHT * prior(row)) });
   });
   return examples.sort((a, b) => b.score - a.score).slice(0, EXAMPLES);

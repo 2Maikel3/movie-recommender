@@ -89,7 +89,8 @@ export async function readPackage(source: FileSource): Promise<DataPackage> {
 
   return {
     manifest,
-    films: parseJson<Film[]>(files["films.json"]),
+    // Packages without series do not say what each record is.
+    films: parseJson<Film[]>(files["films.json"]).map((film) => ({ ...film, media: film.media ?? "movie" })),
     vectors,
     neighborIndices: new Uint32Array(neighborBuffer.slice(0, half)),
     neighborScores: new Float32Array(neighborBuffer.slice(half)),

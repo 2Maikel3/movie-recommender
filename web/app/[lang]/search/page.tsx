@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FilmCard } from "@/components/FilmCard";
+import { FilmCard, titlePath } from "@/components/FilmCard";
 import { FilterPanel } from "@/components/FilterPanel";
+import { MediaTabs } from "@/components/MediaTabs";
 import { SearchBox } from "@/components/SearchBox";
 import { constraintLabel, isLang, t } from "@/lib/i18n";
 import { getPackage } from "@/lib/package/load";
+import { hasSeries } from "@/lib/search/audience";
 import { search } from "@/lib/search/engine";
 import { filterOptions, hasFilters, parseFilters } from "@/lib/search/filters";
 
@@ -20,10 +22,13 @@ export default async function SearchPage({
   const all = await searchParams;
   const raw = all.q;
   const query = (Array.isArray(raw) ? raw[0] : raw)?.slice(0, 300) ?? "";
-  const filters = parseFilters(all);
+  const parsed = parseFilters(all);
   const dict = t(lang);
 
   const pkg = await getPackage();
+  const tabs = hasSeries(pkg);
+  const filters = tabs ? parsed : { ...parsed, media: undefined };
+  const tab = filters.media ?? "all";
   const result = await search(pkg, query, { limit: 24, filters });
   const labels = new Map((pkg.moods?.moods ?? []).map((m) => [m.id, m.label[lang]]));
   const chips = result.understood.map((c) => constraintLabel(c, lang));
@@ -32,8 +37,15 @@ export default async function SearchPage({
   return (
     <div className="rise">
       <div className="mx-auto max-w-3xl pt-4">
-        <SearchBox lang={lang} query={query}>
-          <FilterPanel lang={lang} query={query} filters={filters} options={filterOptions(pkg)} />
+        {tabs ? <MediaTabs lang={lang} active={tab} query={query} /> : null}
+        <SearchBox lang={lang} query={query} media={filters.media}>
+          <FilterPanel
+            key={tab}
+            lang={lang}
+            query={query}
+            filters={filters}
+            options={filterOptions(pkg, filters.media)}
+          />
         </SearchBox>
       </div>
 
@@ -42,7 +54,9 @@ export default async function SearchPage({
           {dict.results} <span className="text-text">“{query}”</span>
         </p>
       ) : result.mode === "browse" ? (
-        <p className="mt-8 text-sm text-muted">{dict.browseTitle}</p>
+        <p className="mt-8 text-sm text-muted">
+          {hasFilters(filters) || !tabs ? dict.browseTitle : dict.browseTabs[tab]}
+        </p>
       ) : null}
 
       {result.corrected ? (
@@ -66,10 +80,10 @@ export default async function SearchPage({
         <p className="mt-2 text-sm text-muted">
           {result.feeling ? dict.feelingOf : dict.mentioned}:{" "}
           {result.mentioned.map((film, index) => (
-            <span key={film.id}>
+            <span key={`${film.media}-${film.id}`}>
               {index > 0 ? ", " : ""}
               <Link
-                href={`/${lang}/film/${film.id}`}
+                href={titlePath(film, lang)}
                 className="text-accent hover:underline"
               >
                 {film.title[lang]}
@@ -94,13 +108,13 @@ export default async function SearchPage({
         <p className="mt-2 text-xs text-muted/80">{dict.keywordsNotice}</p>
       ) : null}
 
-      {(query || hasFilters(filters)) && result.hits.length === 0 ? (
+      {(query || hasFilters(filters) || filters.media) && result.hits.length === 0 ? (
         <p className="mt-12 text-center text-muted">{dict.noResults}</p>
       ) : (
         <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
           {result.hits.map(({ film }) => (
-            <li key={film.id}>
-              <FilmCard film={film} lang={lang} />
+            <li key={`${film.media}-${film.id}`}>
+              <FilmCard film={film} lang={lang} badge={tab === "all"} />
             </li>
           ))}
         </ul>
