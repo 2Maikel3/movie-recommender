@@ -95,6 +95,9 @@ películas que nunca la usan (ni otra de su familia) bajan puestos. No hay lista
 
 La web tiene tres pestañas (todo, películas, series). Las series reciben menos votos en TMDB, así que
 `web/lib/search/audience.ts` las pone en la escala de las películas antes de ordenar.
+El espacio de significado del índice se aprende solo con las películas y las series se proyectan en
+él, así que añadir series apenas cambia cómo se encuentran las películas. Las pruebas de relevancia
+se miden en la pestaña de películas.
 
 La calidad se mide con `web/tests/relevance/cases.json` (consultas reales y lo que deberían
 encontrar) y `topics.json` (103 temas con películas conocidas de cada uno; los `topic-new` no se

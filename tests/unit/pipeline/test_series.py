@@ -6,7 +6,8 @@ import pytest
 
 from src.pipeline.build import main
 from src.pipeline.export import add_search_index, is_publishable, read_package
-from src.pipeline.series import film_genres, load_series
+from src.pipeline.films import localised
+from src.pipeline.series import as_film_record, film_genres, load_series
 
 SERIES = Path("tests/fixtures/series.jsonl")
 
@@ -80,3 +81,30 @@ def test_series_without_a_plot_are_left_out():
 
     assert not is_publishable({**series, "overview": ""})
     assert is_publishable({**series, "overview": "A plot."})
+
+
+@pytest.mark.parametrize(
+    ("keywords", "expected"),
+    [
+        (["gothic horror", "psychological thriller"], ["Drama", "Horror", "Thriller"]),
+        (["horror spoof", "terrorism", "bromance"], ["Drama"]),
+        (["office romance", "period drama"], ["Drama", "Romance", "History"]),
+    ],
+)
+def test_keywords_reveal_genres_series_do_not_have(keywords, expected):
+    assert film_genres(["Drama"], keywords) == expected
+
+
+def test_original_title_is_kept_when_the_translation_is_empty():
+    series = {
+        "id": 1, "name": "Money Heist", "original_name": "La casa de papel",
+        "original_language": "es",
+        "translations": [
+            {"iso_639_1": "es", "iso_3166_1": "ES", "data": {"name": "", "overview": "o"}},
+            {"iso_639_1": "es", "iso_3166_1": "MX", "data": {"name": "Otro"}},
+        ],
+    }
+
+    titles = localised(as_film_record(series))["title"]
+
+    assert titles == {"es": "La casa de papel", "en": "Money Heist"}

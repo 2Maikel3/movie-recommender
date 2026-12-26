@@ -45,6 +45,27 @@ GENRE_EVIDENCE = {
 }
 
 
+# TMDB has no such genres for series: only their keywords tell.
+KEYWORD_GENRES = {
+    "Horror": r"horror|zombie|haunted house|haunting|slasher",
+    "Thriller": r"thriller|suspense|suspenseful",
+    "Romance": r"romance|romcom|romantic comedy|romantic drama|love triangle|first love",
+    "History": r"historical|historical (?:drama|fiction)|period (?:drama|piece)",
+    "Music": r"music|rock band|girl band|boy band|singer|idol group|musician",
+}
+
+
+def keyword_genres(keywords: list[str]) -> list[str]:
+    """Genres of films that only the keywords of a series reveal."""
+
+    return [
+        genre
+        for genre, pattern in KEYWORD_GENRES.items()
+        # The whole keyword, or its last words: "gothic horror", not "horror spoof".
+        if any(re.search(rf"(?:^|[ -])(?:{pattern})$", keyword) for keyword in keywords)
+    ]
+
+
 def _shows(genre: str, keywords: list[str]) -> bool:
     """True when a keyword contains one of the clues of the genre as a whole word."""
 
@@ -67,6 +88,7 @@ def film_genres(genres: list[str], keywords: list[str]) -> list[str]:
             result.extend(halves)
         else:
             result.append(RENAMED_GENRES.get(genre, genre))
+    result.extend(keyword_genres(keywords))
     return list(dict.fromkeys(result))
 
 
@@ -78,17 +100,17 @@ def _translations(series: dict) -> list[dict]:
         series.get("translations") or [],
         key=lambda item: item.get("iso_3166_1") not in preferred,
     )
-    return [
-        {
-            "iso_639_1": item.get("iso_639_1"),
-            "data": {
-                "title": (item.get("data") or {}).get("name"),
-                "overview": (item.get("data") or {}).get("overview"),
-                "tagline": (item.get("data") or {}).get("tagline"),
-            },
-        }
-        for item in ordered
-    ]
+    merged: dict[str, dict] = {}
+    for item in ordered:
+        language = item.get("iso_639_1")
+        data = merged.setdefault(language, {"title": "", "overview": "", "tagline": ""})
+        # Spain often leaves the name empty when it is the original one: do not
+        # borrow another country's title for a Spanish series.
+        own = language == series.get("original_language")
+        for key, source in (("title", "name"), ("overview", "overview"), ("tagline", "tagline")):
+            if not (own and key == "title"):
+                data[key] = data[key] or (item.get("data") or {}).get(source)
+    return [{"iso_639_1": language, "data": data} for language, data in merged.items()]
 
 
 def as_film_record(series: dict) -> dict:

@@ -43,8 +43,10 @@ def localised(movie: dict) -> dict[str, dict[str, str]]:
 
     for language in LANGUAGES:
         data = translation(movie, language)
+        # TMDB leaves a translation empty when it matches the original title.
+        own = movie.get("original_title") if language == movie.get("original_language") else ""
         result["title"][language] = clean(
-            data.get("title") or (movie.get("title") if language == "en" else "")
+            data.get("title") or own or (movie.get("title") if language == "en" else "")
         )
         result["overview"][language] = clean(
             data.get("overview")
