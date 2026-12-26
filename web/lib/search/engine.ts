@@ -59,6 +59,10 @@ const TITLE_WORDS_WEIGHT = 0.25;
 const TOPIC_WEIGHT = 1;
 /** Being of the genre those films share. */
 const IMPLIED_GENRE_WEIGHT = 0.6;
+/** What a film keeps when it only resembles a one-word topic and never says it. */
+const UNSAID_TOPIC = 0.65;
+/** Fewer films than this using the word and it is no evidence of what the topic is. */
+const MIN_FILMS_SAYING = 15;
 /** Longer queries describe one plot, not a topic with many films. */
 const MAX_TOPIC_STEMS = 3;
 const MOOD_WEIGHT = 0.5;
@@ -245,6 +249,11 @@ export async function search(
 
   const priorWeight =
     seeds.length > 0 ? REFERENCE_PRIOR_WEIGHT : read.best || weights === 0 ? BEST_PRIOR_WEIGHT : PRIOR_WEIGHT;
+  // "ajedrez": Rocky resembles the chess films, but it is not about chess.
+  const saying =
+    seeds.length === 0 && constraints.length === 0 && stems.length === 1
+      ? filmsSaying(index, stems[0])
+      : null;
   const hits: SearchHit[] = [];
   const because = seeds.map((s) => pkg.films[s].id);
   for (let i = 0; i < total; i++) {
@@ -256,6 +265,7 @@ export async function search(
       if (!test(film)) score *= kind === "person" || kind === "provider" ? MISSED_FACT : MISSED_CONSTRAINT;
     }
     if (avoidRows.has(i) || avoidMoods.some((m) => hasMood(moodIndex!, i, m))) score *= MISSED_CONSTRAINT;
+    if (saying && saying.size >= MIN_FILMS_SAYING && !saying.has(i)) score *= UNSAID_TOPIC;
     // Popularity only nudges: it scales relevance, it never lifts an irrelevant film.
     score *= 1 - priorWeight + priorWeight * filmPrior(film);
     hits.push({ film, score, because });
@@ -300,6 +310,12 @@ function plainMeaning(index: TextIndex, stems: string[]): Float32Array | null {
   const vector = semanticQuery(index, stems);
   if (!vector || !index.semantic) return null;
   return rescale(cosines(index.semantic.films, index.semantic.dimensions, vector));
+}
+
+/** Films that use the word or one of its family ("boxeo", "boxeador"). */
+function filmsSaying(index: TextIndex, term: string): Set<number> {
+  const root = term.slice(0, Math.max(4, term.length - 1));
+  return rowsWith(index, [term, ...[...index.terms.keys()].filter((t) => t.startsWith(root))]);
 }
 
 /** 1 for films whose title has every word of the query ("harry potter"), else 0. */

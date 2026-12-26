@@ -22,12 +22,16 @@ function meets(film: Film, facts: NonNullable<Case["all"]>): boolean {
   );
 }
 
+export type Embed = (text: string) => Promise<Float32Array | null>;
+
+const noEmbedding: Embed = async () => null;
+
 /** Score 0..1 per kind of query, and the queries that did not do well. */
-export async function measure(pkg: DataPackage) {
+export async function measure(pkg: DataPackage, embed: Embed = noEmbedding) {
   const byKind: Record<string, number[]> = {};
   const failures: string[] = [];
   for (const test of cases as Case[]) {
-    const { hits } = await search(pkg, test.query, { limit: test.top, embed: async () => null });
+    const { hits } = await search(pkg, test.query, { limit: test.top, embed });
     const films = hits.map((h) => h.film);
     const score = test.all
       ? films.filter((f) => meets(f, test.all!)).length / Math.max(1, films.length)
@@ -57,10 +61,10 @@ interface TopicResult {
  * tune the ranking and "topic-new" ones only to check it. The lists are not complete, so 1 is
  * out of reach: compare the numbers between versions of the ranking.
  */
-export async function measureTopics(pkg: DataPackage) {
+export async function measureTopics(pkg: DataPackage, embed: Embed = noEmbedding) {
   const results: TopicResult[] = [];
   for (const { kind, query, films } of topics) {
-    const { hits } = await search(pkg, query, { limit: 10, embed: async () => null });
+    const { hits } = await search(pkg, query, { limit: 10, embed });
     const found = hits.map((hit) => films.includes(hit.film.id));
     results.push({
       kind,
