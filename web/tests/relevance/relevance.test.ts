@@ -52,6 +52,10 @@ describe.skipIf(!existsSync(path.join(REAL, "manifest.json")))("relevance", () =
     expect(heroes.mode).toBe("text");
     expect(heroes.hits.findIndex((h) => h.film.title.en === "Superheroes")).toBe(3);
 
+    // Sports films resemble chess films, but they are not about chess.
+    const chess = await run("ajedrez");
+    expect(chess.hits.slice(0, 5).map((h) => h.film.title.en)).not.toContain("Rocky");
+
     expect((await run("ciberpunk")).corrected).toBe("cyberpunk");
     expect((await run("antigua roma")).understood).toEqual([]);
     expect((await run("bandas de rock")).understood).toEqual([]);
