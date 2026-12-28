@@ -20,11 +20,11 @@ def test_sweeps_cover_every_year():
 
 def test_selection_drops_duplicates_news_and_missing_posters():
     found = [
-        {"id": 1, "poster_path": "/a", "vote_count": 5},
-        {"id": 1, "poster_path": "/a", "vote_count": 5},
-        {"id": 2, "poster_path": "/b", "vote_count": 90},
-        {"id": 3, "poster_path": None, "vote_count": 90},
-        {"id": 4, "poster_path": "/d", "vote_count": 90, "genre_ids": [10767]},
+        {"id": 1, "poster_path": "/a", "vote_count": 5, "vote_average": 7},
+        {"id": 1, "poster_path": "/a", "vote_count": 5, "vote_average": 7},
+        {"id": 2, "poster_path": "/b", "vote_count": 90, "vote_average": 7},
+        {"id": 3, "poster_path": None, "vote_count": 90, "vote_average": 7},
+        {"id": 4, "poster_path": "/d", "vote_count": 90, "vote_average": 7, "genre_ids": [10767]},
     ]
 
     assert [s["id"] for s in select(found)] == [2, 1]
@@ -34,7 +34,7 @@ def test_selection_drops_duplicates_news_and_missing_posters():
 def test_listing_reads_every_page():
     class Client:
         def discover_series(self, page, **params):
-            return {"results": [{"id": page, "poster_path": "/x"}], "total_pages": 3}
+            return {"results": [{"id": page, "poster_path": "/x", "vote_average": 7}], "total_pages": 3}
 
     assert {s["id"] for s in list_series(Client(), 10)} == {1, 2, 3}
 

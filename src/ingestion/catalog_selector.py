@@ -5,6 +5,8 @@ from pathlib import Path
 
 from typing import Any
 
+from src.ranking.relevance import RECENT_DAYS, RECENT_MIN_POPULARITY, is_relevant
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -12,11 +14,8 @@ RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DATA_DIR = PROJECT_ROOT / "data" / "processed"
 
 
-DEFAULT_TARGET_SIZE = 30_000
-
-# New films have few votes yet, so they would always lose on quality.
-RECENT_DAYS = 180
-RECENT_MIN_POPULARITY = 5
+# A safety limit so the web app keeps fitting on Vercel, not a way of choosing.
+DEFAULT_TARGET_SIZE = 60_000
 
 def load_latest_candidate_pool() -> Path:
     """Return the latest TMDB candidate pool."""
@@ -172,9 +171,7 @@ def select_candidates(
             "target_size must be greater than zero."
         )
 
-    movies = deduplicate_movies(
-        movies
-    )
+    movies = [movie for movie in deduplicate_movies(movies) if is_relevant(movie)]
 
     if len(movies) <= target_size:
         return sorted(

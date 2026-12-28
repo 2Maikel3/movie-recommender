@@ -14,10 +14,11 @@ interrumpir y relanzar: continúa donde lo dejó y no repite las películas que 
 `data/raw/`), calcula vectores, sensaciones e índice de búsqueda y escribe `data/package/`.
 
 - **Tamaño del catálogo:** recorre TMDB año por año y se queda con todo lo que tenga al menos
-  30 votos (5 si es cine en español), más los estrenos populares, hasta 30.000 películas. Para
+  30 votos (5 si es cine en español), más los estrenos populares, y se queda con los de nota 6,5
+  o más, o con 500 votos o más (`src/ranking/relevance.py`). Hay un tope de seguridad de 60.000. Para
   cambiarlo: `CATALOG_MIN_VOTES=20 ./scripts/build_data.sh`.
 - **Qué se publica:** se descartan las películas sin cartel, las de adultos y las que casi nadie
-  ha votado (menos de 5 votos y poca popularidad).
+  ha votado (menos de 5 votos y poca popularidad) y las que no pasan el filtro de nota anterior.
 - **Texto libre:** lo resuelve el índice de búsqueda del paquete (`src/pipeline/textindex.py`),
   sin modelos ni claves. `EMBEDDER` solo afecta a "parecidas a X".
 - **Modelos (`EMBEDDER`):** por defecto, uno local y gratuito. `gemini` y `gateway:...` siguen
@@ -37,7 +38,7 @@ INGEST=series ./scripts/build_data.sh               # lo mismo, sobre data/packa
 ```
 
 Se descargan las series con al menos 10 votos (5 si son en español) y los estrenos populares,
-hasta 12.000, sin noticiarios ni programas de entrevistas. `SERIES_MIN_VOTES` cambia el umbral.
+con el mismo filtro de nota y un tope de seguridad de 25.000, sin noticiarios ni programas de entrevistas. `SERIES_MIN_VOTES` cambia el umbral.
 
 ## 2. Probar la web con los datos reales
 
