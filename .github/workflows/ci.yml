@@ -47,5 +47,6 @@ jobs:
 
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      # The build fetches the published package, which the tests then measure.
       - run: npm run build
+      - run: npm test

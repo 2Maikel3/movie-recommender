@@ -40,6 +40,7 @@ from src.pipeline.moods import MOOD_SCALE, mood_scores, mood_vocabulary
 from src.pipeline.series import media_of
 from src.pipeline.textindex import build_text_index, write_text_index
 from src.ranking.quality_score import RatingParameters
+from src.ranking.relevance import is_relevant
 from src.recommendation.content_based import ContentBasedRecommender
 
 DEFAULT_NEIGHBORS = 24
@@ -112,7 +113,9 @@ def is_publishable(movie: dict) -> bool:
         return False
     known = (movie.get("vote_count") or 0) >= MIN_VOTES
     # Upcoming films have no votes yet but do have an audience.
-    return known or (movie.get("popularity") or 0) >= MIN_POPULARITY
+    if not (known or (movie.get("popularity") or 0) >= MIN_POPULARITY):
+        return False
+    return is_relevant(movie)
 
 
 def has_overview(movie: dict) -> bool:

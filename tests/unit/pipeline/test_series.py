@@ -77,7 +77,7 @@ def test_genres_use_the_names_of_films(genres, keywords, expected):
 
 
 def test_series_without_a_plot_are_left_out():
-    series = {"media": "tv", "poster_path": "/x.jpg", "vote_count": 50, "translations": []}
+    series = {"media": "tv", "poster_path": "/x.jpg", "vote_count": 50, "vote_average": 7, "translations": []}
 
     assert not is_publishable({**series, "overview": ""})
     assert is_publishable({**series, "overview": "A plot."})

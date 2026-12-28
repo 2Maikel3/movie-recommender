@@ -203,11 +203,14 @@ def test_stemmer_matches_the_shared_examples():
 
 
 def test_unknown_films_are_left_out():
-    film = {"poster_path": "/x.jpg", "vote_count": 5, "popularity": 0}
+    film = {"poster_path": "/x.jpg", "vote_count": 5, "popularity": 0, "vote_average": 7}
     assert is_publishable(film)
     assert not is_publishable({**film, "poster_path": None})
     assert not is_publishable({**film, "vote_count": 0})
     assert is_publishable({**film, "vote_count": 0, "popularity": 40})
+    # A poorly rated film stays only if many people know it.
+    assert not is_publishable({**film, "vote_average": 6.4, "vote_count": 499})
+    assert is_publishable({**film, "vote_average": 6.4, "vote_count": 500})
     assert not is_publishable({**film, "adult": True})
 
 

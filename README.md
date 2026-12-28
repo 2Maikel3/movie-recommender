@@ -85,6 +85,8 @@ Variables de entorno:
 | `GEMINI_API_KEY` | Opcional. Si el paquete se generó con `EMBEDDER=gemini`, suma el vector de Gemini de la consulta al índice local |
 | `AI_GATEWAY_API_KEY` | Opcional y de pago. Igual, para paquetes generados con `gateway:...` |
 
+El catálogo publicado se renueva cada semana solo (ver [`docs/RUNBOOK.md`](docs/RUNBOOK.md)).
+
 El buscador no necesita ninguna clave: el texto libre se resuelve con el índice del paquete.
 
 Orden de resultados (`web/lib/search/engine.ts`): parecido con la consulta multiplicado por lo

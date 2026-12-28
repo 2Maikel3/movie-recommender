@@ -22,6 +22,7 @@ from src.ingestion.normalize_movie_details import (
     WATCH_COUNTRIES,
 )
 from src.ingestion.tmdb_client import TMDBClient
+from src.ranking.relevance import is_relevant
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DETAILS_FILE = PROJECT_ROOT / "data" / "raw" / "tmdb_series_details.jsonl"
@@ -31,7 +32,8 @@ FIRST_YEAR = 1950
 DEFAULT_MIN_VOTES = 10
 MIN_VOTES_SPANISH = 5
 RECENT_PAGES = 10
-MAX_SERIES = 12_000
+# A safety limit so the web app keeps fitting on Vercel, not a way of choosing.
+MAX_SERIES = 25_000
 PROGRESS_INTERVAL = 200
 # News and talk shows have no story to look for.
 EXCLUDED_GENRES = {10763, 10767}
@@ -109,6 +111,7 @@ def select(found: list[dict], limit: int = MAX_SERIES) -> list[dict]:
         item["id"]: item
         for item in found
         if item.get("poster_path")
+        and is_relevant(item)
         and not EXCLUDED_GENRES & set(item.get("genre_ids") or [])
     }
     ranked = sorted(
