@@ -51,19 +51,24 @@ npm test                 # incluye tests/relevance: calidad del buscador con el 
 
 ## 3. Publicar el paquete
 
-```bash
-rm -rf web/data/package && cp -R data/package web/data/package
-git add web/data && git commit -m "Update data package" && git push
-```
+El flujo `Update catalogue` de GitHub Actions (`.github/workflows/catalogue.yml`) lo hace solo
+cada lunes: descarga TMDB, genera el paquete, comprueba que no ha encogido y que el buscador
+sigue pasando las pruebas, lo sube a GitHub Releases y apunta a él en `web/package-release.json`.
+Vercel despliega al recibir ese commit.
 
-Vercel despliega solo al recibir el push en `main`. Si el repositorio crece demasiado, el paquete
-también se puede servir desde Vercel Blob: sube todos los ficheros de `data/package/` a una carpeta
-con la versión y pon su URL base en `PACKAGE_URL`.
+- **Una sola vez:** en GitHub, Settings > Secrets and variables > Actions, crea el secreto
+  `TMDB_API_TOKEN`.
+- **A mano:** pestaña Actions > Update catalogue > Run workflow. `force` publica aunque fallen
+  las comprobaciones.
+- **Volver a unos datos anteriores:** revierte el commit de `web/package-release.json`.
+
+La web comprime el paquete antes de `dev` y `build` (`web/scripts/package.mjs`), así ocupa la
+mitad en la función de Vercel.
 
 ## 4. Desplegar la web en Vercel
 
 1. Importa el repositorio en Vercel y fija **Root Directory** en `web`.
 2. No hace falta ninguna variable de entorno. Opcionales: `PACKAGE_URL`, `GEMINI_API_KEY` y `AI_GATEWAY_API_KEY`.
-3. Despliega. Para volver a unos datos anteriores, revierte el commit del paquete.
+3. Despliega.
 
 Si se usa una API de embeddings, el modelo de `manifest.json` es el que la web usa para las consultas.

@@ -1,0 +1,97 @@
+# Rebuilds the catalogue from TMDB every week and publishes it if it passes the checks.
+# Needs one repository secret: TMDB_API_TOKEN.
+name: Update catalogue
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # Mondays, early morning in Europe
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publish even if the checks fail
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catalogue
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: embedding-model
+
+      # Without this, pip would install the much larger GPU build.
+      - name: Install PyTorch for CPU
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Download from TMDB and build the package
+        env:
+          TMDB_API_TOKEN: ${{ secrets.TMDB_API_TOKEN }}
+        run: ./scripts/build_data.sh
+
+      - name: Check the catalogue did not shrink
+        if: ${{ !inputs.force }}
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          titles = json.loads(pathlib.Path("data/package/manifest.json").read_text())["film_count"]
+          pointer = pathlib.Path("web/package-release.json")
+          least = 25_000
+          if pointer.exists():
+              least = max(least, int(json.loads(pointer.read_text())["titles"] * 0.9))
+          print(f"{titles} titles, at least {least} expected")
+          assert titles >= least, "Too few titles: TMDB downloads probably failed"
+          PY
+
+      - name: Check the search quality
+        if: ${{ !inputs.force }}
+        working-directory: web
+        env:
+          PACKAGE_DIR: ../data/package
+        run: |
+          npm ci
+          npx vitest run tests/relevance/relevance.test.ts
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="package-$(date -u +%Y%m%d-%H%M)"
+          tar -czf package.tar.gz -C data/package .
+          titles=$(python3 -c 'import json; print(json.load(open("data/package/manifest.json"))["film_count"])')
+          gh release create "$tag" package.tar.gz --title "$tag" --notes "$titles titles"
+          printf '{\n  "url": "https://github.com/%s/releases/download/%s/package.tar.gz",\n  "titles": %s\n}\n' \
+            "$GITHUB_REPOSITORY" "$tag" "$titles" > web/package-release.json
+          # The package used to live in git: the first publication removes it.
+          git rm -r -q --ignore-unmatch web/data/package
+          git add web/package-release.json
+          # Vercel Hobby only deploys commits by the owner of the project.
+          git config user.name "$GITHUB_REPOSITORY_OWNER"
+          git config user.email "${{ github.repository_owner_id }}+${GITHUB_REPOSITORY_OWNER}@users.noreply.github.com"
+          git commit -m "Update catalogue: $titles titles (automatic)"
+          git pull --rebase
+          git push
