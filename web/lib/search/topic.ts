@@ -11,6 +11,10 @@ const EXAMPLE_PRIOR_WEIGHT = 0.8;
 /** A genre is implied when most examples have it and it is rare in the catalogue. */
 const MIN_GENRE_SHARE = 0.6;
 const MIN_GENRE_LIFT = 10;
+/** Genres that set a story in a world of its own. */
+const OTHER_WORLDS = ["Science Fiction", "Fantasy", "Horror", "Animation"];
+/** Under this share of the examples, that world is not part of the topic. */
+const FOREIGN_SHARE = 0.2;
 
 export interface Example {
   row: number;
@@ -105,4 +109,18 @@ export function impliedGenres(
       share,
       rows: Float32Array.from(pkg.films, (film) => (film.genres.includes(genre) ? 1 : 0)),
     }));
+}
+
+/**
+ * Worlds the examples do not live in: a time-travel comedy with cowboys is not what "far
+ * west" asks for, however well it matches the words.
+ */
+export function foreignGenres(pkg: DataPackage, examples: Example[]): Set<string> {
+  const total = examples.reduce((sum, { score }) => sum + score, 0);
+  return new Set(
+    OTHER_WORLDS.filter((genre) => {
+      const having = examples.filter(({ row }) => pkg.films[row].genres.includes(genre));
+      return having.reduce((sum, { score }) => sum + score, 0) < FOREIGN_SHARE * total;
+    }),
+  );
 }
