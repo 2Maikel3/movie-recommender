@@ -12,7 +12,7 @@ import {
   moodSimilarity,
   type MoodIndex,
 } from "./moods";
-import { impliedGenres, meaningScores, topicSimilarity, topMatches } from "./topic";
+import { foreignGenres, impliedGenres, meaningScores, topicSimilarity, topMatches } from "./topic";
 import { contentTokens, stem } from "./text";
 import { getCatalogue, understand, type Constraint } from "./understand";
 import { cosines, rescale, rowVector } from "./vectors";
@@ -64,6 +64,8 @@ const IMPLIED_GENRE_WEIGHT = 0.6;
 const UNSAID_TOPIC = 0.65;
 /** Fewer films than this using the word and it is no evidence of what the topic is. */
 const MIN_FILMS_SAYING = 15;
+/** What a film keeps when it belongs to a world foreign to the genre the query implies. */
+const FOREIGN_WORLD = 0.75;
 /** Longer queries describe one plot, not a topic with many films. */
 const MAX_TOPIC_STEMS = 3;
 const MOOD_WEIGHT = 0.5;
@@ -199,6 +201,7 @@ export async function search(
     weights += weight;
   };
 
+  let foreign = new Set<string>();
   let mode: SearchResponse["mode"] = "constraints";
   if (seeds.length > 0) {
     const similarity = seedSimilarity(pkg, seeds);
@@ -239,6 +242,7 @@ export async function search(
       const genres = impliedGenres(pkg, top);
       const base = weights;
       for (const { rows, share } of genres) add(rows, IMPLIED_GENRE_WEIGHT * share * base);
+      if (genres.length > 0) foreign = foreignGenres(pkg, top);
       add(topicSimilarity(index.semantic, top), TOPIC_WEIGHT * base);
     }
     mode = seeds.length > 0 ? "titles+text" : meaning || vector ? "text" : "keywords";
@@ -276,6 +280,7 @@ export async function search(
     }
     if (avoidRows.has(i) || avoidMoods.some((m) => hasMood(moodIndex!, i, m))) score *= MISSED_CONSTRAINT;
     if (saying && saying.size >= MIN_FILMS_SAYING && !saying.has(i)) score *= UNSAID_TOPIC;
+    if (foreign.size > 0 && film.genres.some((g) => foreign.has(g))) score *= FOREIGN_WORLD;
     // Popularity only nudges: it scales relevance, it never lifts an irrelevant film.
     score *= 1 - priorWeight + priorWeight * filmPrior(film);
     hits.push({ film, score, because });

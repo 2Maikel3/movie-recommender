@@ -53,6 +53,8 @@ describe.skipIf(!found)("relevance", () => {
 
     const west = await run("far west");
     expect(west.hits[0].film.genres).toContain("Western");
+    // A science fiction comedy set in the West is not what the words ask for.
+    for (const { film } of west.hits.slice(0, 5)) expect(film.genres).not.toContain("Science Fiction");
 
     // Also the title of a little-known romance, which stays visible further down.
     const heroes = await run("superheroes");
